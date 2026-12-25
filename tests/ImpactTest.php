@@ -1,0 +1,250 @@
+<?php
+declare(strict_types=1);
+
+namespace ImpactGraph\Tests;
+
+use ImpactGraph\{Analyzer, Graph, HtmlRenderer, McpServer, Project, TextRenderer};
+use PHPUnit\Framework\TestCase;
+
+final class ImpactTest extends TestCase
+{
+    private string $root;
+
+    protected function setUp(): void
+    {
+        $this->root = sys_get_temp_dir() . '/impact-' . bin2hex(random_bytes(6));
+        $files = [
+            'app/etc/di.xml' => '<config/>',
+            'composer.json' => '{}',
+            'app/code/Acme/Demo/Api/FooInterface.php' => 'namespace Acme\Demo\Api; interface FooInterface { public function load(int $id); }',
+            'app/code/Acme/Demo/Model/Foo.php' => <<<'PHP'
+namespace Acme\Demo\Model;
+class Foo implements \Acme\Demo\Api\FooInterface {
+    public function __construct(private \Magento\Framework\Event\ManagerInterface $events) {}
+    public function load(int $id) {
+        $this->events->dispatch('acme_foo_load', []);
+        return $id;
+    }
+    public function other() { return 1; }
+}
+PHP,
+            'app/code/Acme/Demo/Model/Bar.php' => 'namespace Acme\Demo\Model; class Bar { public function load(int $id) { return $id; } }',
+            'app/code/Acme/Demo/Model/Consumer.php' => <<<'PHP'
+namespace Acme\Demo\Model;
+use Acme\Demo\Api\FooInterface;
+class Consumer {
+    /** @var FooInterface */
+    protected $foo;
+    /** @var Broken\Doc\ */ private $broken;
+    public function __construct(FooInterface $foo, private Bar $bar, private FooFactory $factory) { $this->foo = $foo; }
+    public function viaInterface() { return $this->foo->load(1); }
+    public function viaFactory() { return $this->factory->create()->load(1); }
+    public function unrelated() { return $this->bar->load(1); }
+    public function unknown($x) { return $x->load(1); }
+}
+PHP,
+            'app/code/Acme/Demo/Plugin/FooPlugin.php' => 'namespace Acme\Demo\Plugin; class FooPlugin { public function afterLoad($s, $r) { return $this->help($r); } private function help($r) { return $r; } }',
+            'app/code/Acme/Demo/Plugin/Off.php' => 'namespace Acme\Demo\Plugin; class Off { public function beforeLoad($s) {} }',
+            'app/code/Acme/Demo/Observer/Log.php' => 'namespace Acme\Demo\Observer; class Log { public function execute($o) {} }',
+            'app/code/Acme/Demo/Test/Unit/FooTest.php' => <<<'PHP'
+namespace Acme\Demo\Test\Unit;
+class FooTest { private $foo;
+    protected function setUp(): void { $this->foo = $this->om->getObject(\Acme\Demo\Model\Foo::class); }
+    public function testLoad() { $this->foo->load(1); }
+}
+PHP,
+            'app/code/Acme/Demo/etc/di.xml' => <<<'XML'
+<config>
+    <preference for="Acme\Demo\Api\FooInterface" type="Acme\Demo\Model\Foo"/>
+    <type name="Acme\Demo\Api\FooInterface">
+        <plugin name="p" type="Acme\Demo\Plugin\FooPlugin" sortOrder="7"/>
+        <plugin name="off" type="Acme\Demo\Plugin\Off" disabled="true"/>
+    </type>
+</config>
+XML,
+            'app/code/Acme/Demo/etc/events.xml' => '<config><event name="acme_foo_load"><observer name="l" instance="Acme\Demo\Observer\Log"/></event></config>',
+            'app/code/Acme/Demo/etc/webapi.xml' => '<routes><route url="/V1/foo/:id" method="GET"><service class="Acme\Demo\Api\FooInterface" method="load"/></route></routes>',
+            'app/code/Acme/Demo/etc/crontab.xml' => '<config><group id="default"><job name="acme_job" instance="Acme\Demo\Model\Consumer" method="viaFactory"/></group></config>',
+        ];
+        foreach ($files as $path => $content) {
+            $this->write($path, str_ends_with($path, '.php') ? "<?php\n$content\n" : $content);
+        }
+        $this->git('init', '-q');
+        $this->commit();
+    }
+
+    protected function tearDown(): void
+    {
+        exec('rm -rf ' . escapeshellarg($this->root));
+    }
+
+    public function testFindsEveryKindOfDependent(): void
+    {
+        $graph = $this->analyzer()->symbol('Acme\Demo\Model\Foo::load', 1);
+        $foo = 'Acme\Demo\Model\Foo::load';
+
+        $this->assertEdge($graph, $foo, 'called by', 'Acme\Demo\Model\Consumer::viaInterface');
+        $this->assertEdge($graph, $foo, 'called by', 'Acme\Demo\Model\Consumer::viaFactory');
+        $this->assertEdge($graph, $foo, 'called by', 'Acme\Demo\Test\Unit\FooTest::testLoad');
+        $this->assertEdge($graph, $foo, 'intercepted by', 'Acme\Demo\Plugin\FooPlugin::afterLoad');
+        $this->assertEdge($graph, $foo, 'implements by DI', 'Acme\Demo\Api\FooInterface');
+        $this->assertEdge($graph, 'event:acme_foo_load', 'observed by', 'Acme\Demo\Observer\Log::execute');
+        self::assertSame(['route: GET /V1/foo/:id'], $graph->nodes[$foo]['entry']);
+        self::assertSame(['cron: acme_job'], $graph->nodes['Acme\Demo\Model\Consumer::viaFactory']['entry']);
+        self::assertTrue($graph->edges["$foo|Acme\\Demo\\Model\\Consumer::viaInterface|called by"]['certain']);
+    }
+
+    public function testLeavesOutUnrelatedCodeAndReportsUnknownReceivers(): void
+    {
+        $graph = $this->analyzer()->symbol('Acme\Demo\Model\Foo::load');
+
+        self::assertArrayNotHasKey('Acme\Demo\Model\Consumer::unrelated', $graph->nodes);
+        self::assertArrayNotHasKey('Acme\Demo\Plugin\Off::beforeLoad', $graph->nodes);
+        self::assertSame(['app/code/Acme/Demo/Model/Consumer.php:12'], $graph->unresolved['Acme\Demo\Model\Foo::load']);
+    }
+
+    public function testCallThroughInterfaceIsOnlyPossibleWhenDiUsesAnotherClass(): void
+    {
+        $di = 'app/code/Acme/Demo/etc/di.xml';
+        $this->write($di, str_replace('type="Acme\Demo\Model\Foo"', 'type="Acme\Demo\Model\Bar"', (string)file_get_contents("$this->root/$di")));
+        $edges = $this->analyzer()->symbol('Acme\Demo\Model\Foo::load', 1)->edges;
+
+        self::assertFalse($edges['Acme\Demo\Model\Foo::load|Acme\Demo\Model\Consumer::viaInterface|called by']['certain']);
+    }
+
+    public function testDiffReportsOnlyMethodsWhoseCodeChanged(): void
+    {
+        $this->replace('Model/Foo.php', 'return 1;', 'return 2;');
+        $this->replace('Model/Bar.php', "<?php\n", "<?php\n// comment\n");
+        $graph = $this->analyzer()->diff('HEAD');
+
+        self::assertSame(['Acme\Demo\Model\Foo::other'], $this->changed($graph));
+        self::assertStringContainsString('Model/Bar.php', implode($graph->skipped));
+    }
+
+    public function testDiffFollowsAPluginToTheMethodItChanges(): void
+    {
+        $this->replace('Plugin/FooPlugin.php', '{ return $r; }', '{ return 2 * $r; }');
+        $graph = $this->analyzer()->diff('HEAD', 3);
+
+        $this->assertEdge($graph, 'Acme\Demo\Plugin\FooPlugin::help', 'called by', 'Acme\Demo\Plugin\FooPlugin::afterLoad');
+        $this->assertEdge($graph, 'Acme\Demo\Plugin\FooPlugin::afterLoad', 'changes result of', 'Acme\Demo\Api\FooInterface::load');
+        $this->assertEdge($graph, 'Acme\Demo\Api\FooInterface::load', 'called by', 'Acme\Demo\Model\Consumer::viaInterface');
+    }
+
+    public function testDiffFindsRemovedMethodsAndTheirCallers(): void
+    {
+        $this->replace('Model/Bar.php', 'public function load(int $id) { return $id; }', '');
+        $graph = $this->analyzer()->diff('HEAD');
+
+        self::assertSame('removed', $graph->nodes['Acme\Demo\Model\Bar::load']['change']);
+        $this->assertEdge($graph, 'Acme\Demo\Model\Bar::load', 'called by', 'Acme\Demo\Model\Consumer::unrelated');
+    }
+
+    public function testDiffFindsChangedXmlDeclarations(): void
+    {
+        $this->replace('etc/di.xml', 'sortOrder="7"', 'sortOrder="8"');
+        $graph = $this->analyzer()->diff('HEAD');
+
+        self::assertCount(1, $this->changed($graph));
+        self::assertArrayHasKey('Acme\Demo\Api\FooInterface::load', $graph->nodes);
+        self::assertArrayHasKey('Acme\Demo\Model\Consumer::viaInterface', $graph->nodes);
+    }
+
+    public function testDiffComparesWithTheBranchPoint(): void
+    {
+        $this->git('branch', 'base');
+        $this->replace('Model/Foo.php', 'return 1;', 'return 2;');
+        $this->commit();
+        $this->git('checkout', '-q', 'base');
+        $this->replace('Model/Bar.php', 'return $id;', 'return 5;');
+        $this->commit();
+        $this->git('checkout', '-q', '-');
+
+        self::assertSame(['Acme\Demo\Model\Foo::other'], $this->changed($this->analyzer()->diff('base')));
+    }
+
+    public function testBaseCannotBeAGitOption(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->analyzer()->diff('--output=/tmp/x');
+    }
+
+    public function testHtmlEscapesItsData(): void
+    {
+        $graph = new Graph();
+        $graph->title = '<b>';
+        $graph->node('</script><script>alert(1)</script>', 0, 'method');
+        $html = (new HtmlRenderer())->render($graph);
+
+        self::assertStringNotContainsString('<script>alert', $html);
+        self::assertStringNotContainsString('<b>', $html);
+    }
+
+    public function testMcpServer(): void
+    {
+        $server = new McpServer($this->root);
+        $call = static fn(string $method, array $params = []): ?array
+            => $server->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params]);
+
+        self::assertSame('2025-06-18', $call('initialize', ['protocolVersion' => '2025-06-18'])['result']['protocolVersion']);
+        self::assertNull($server->handle(['jsonrpc' => '2.0', 'method' => 'notifications/initialized']));
+        self::assertCount(2, $call('tools/list')['result']['tools']);
+        self::assertSame(-32601, $call('nope')['error']['code']);
+        self::assertSame(-32700, $server->handle(null)['error']['code']);
+
+        $found = $call('tools/call', ['name' => 'magento_impact_of_symbol', 'arguments' => ['symbol' => '\Acme\Demo\Model\Foo::load']]);
+        self::assertStringContainsString('FooPlugin::afterLoad', $found['result']['content'][0]['text']);
+        $missing = $call('tools/call', ['name' => 'magento_impact_of_symbol', 'arguments' => ['symbol' => 'Acme\Nope']]);
+        self::assertTrue($missing['result']['isError']);
+    }
+
+    public function testTextReportNamesUncertainty(): void
+    {
+        $text = (new TextRenderer())->render($this->analyzer()->symbol('Acme\Demo\Model\Foo::load'));
+
+        self::assertStringContainsString('unknown type', $text);
+        self::assertStringContainsString('after plugin, global, sortOrder 7', $text);
+    }
+
+    private function analyzer(): Analyzer
+    {
+        return new Analyzer(new Project($this->root));
+    }
+
+    private function changed(Graph $graph): array
+    {
+        return array_keys(array_filter($graph->nodes, static fn($n) => $n['level'] === 0));
+    }
+
+    private function assertEdge(Graph $graph, string $from, string $relation, string $to): void
+    {
+        self::assertArrayHasKey("$from|$to|$relation", $graph->edges);
+    }
+
+    private function replace(string $path, string $from, string $to): void
+    {
+        $path = "app/code/Acme/Demo/$path";
+        $code = (string)file_get_contents("$this->root/$path");
+        self::assertStringContainsString($from, $code);
+        $this->write($path, str_replace($from, $to, $code));
+    }
+
+    private function write(string $path, string $content): void
+    {
+        @mkdir(dirname("$this->root/$path"), 0777, true);
+        file_put_contents("$this->root/$path", $content);
+    }
+
+    private function commit(): void
+    {
+        $this->git('add', '-A');
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'x');
+    }
+
+    private function git(string ...$args): void
+    {
+        exec(implode(' ', array_map('escapeshellarg', ['git', '-C', $this->root, ...$args])) . ' 2>&1', $output, $code);
+        self::assertSame(0, $code, implode("\n", $output));
+    }
+}

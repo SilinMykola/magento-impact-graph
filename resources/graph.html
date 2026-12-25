@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f7f8fa, #14171c); --panel: light-dark(#fff, #1d2128); --text: light-dark(#1c2230, #e6e9ef);
+  --muted: light-dark(#5d6677, #9aa4b5); --line: light-dark(#d5dae3, #353c48); --edge: light-dark(#98a2b3, #5d687a);
+  --changed: light-dark(#c2410c, #fb923c); --plugin: light-dark(#7e22ce, #c084fc); --event: light-dark(#0f766e, #2dd4bf);
+  --interface: light-dark(#1d4ed8, #7aa7ff); --method: light-dark(#475569, #a3b0c4); --test: light-dark(#4d7c0f, #a3d14d); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+h1 { font-size: 16px; margin: 0; } #counts { color: var(--muted); }
+label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+input[type=search] { font: inherit; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; min-width: 200px; }
+main { flex: 1; display: flex; min-height: 0; }
+#canvas { flex: 1; overflow: auto; position: relative; }
+#stage { position: relative; }
+svg { position: absolute; inset: 0; pointer-events: none; }
+path { fill: none; stroke: var(--edge); stroke-width: 1.5; } path.possible { stroke-dasharray: 5 4; }
+.on path { opacity: .12; } .on path.hit { opacity: 1; stroke: var(--changed); stroke-width: 2.2; }
+.head { position: absolute; top: 14px; color: var(--muted); font-size: 13px; }
+.node { position: absolute; width: 290px; text-align: left; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
+  border-left: 5px solid var(--c); border-radius: 7px; padding: 7px 10px; cursor: pointer; overflow: hidden; }
+.node b, .node small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node b { font-weight: 600; } .node small { color: var(--muted); font-size: 12px; } .node .entry { color: var(--c); }
+.node:focus-visible, .node.pick { outline: 2px solid var(--c); outline-offset: 1px; }
+.on .node { opacity: .3; } .on .node.hit { opacity: 1; }
+aside { width: 360px; overflow: auto; padding: 16px 20px; background: var(--panel); border-left: 1px solid var(--line); overflow-wrap: anywhere; }
+aside h2 { font-size: 14px; margin: 18px 0 6px; } aside h2:first-child { margin-top: 0; }
+aside ul { margin: 0; padding-left: 18px; } aside li { margin-bottom: 6px; } code { font-size: 12px; color: var(--muted); }
+.legend { list-style: none; padding: 0; } .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--c); margin-right: 8px; vertical-align: -1px; }
+@media (max-width: 800px) { body { height: auto; } main { flex-direction: column; } #canvas { flex: none; height: 65vh; } aside { width: auto; border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{title}}</h1><span id="counts"></span>
+  <input type="search" id="search" placeholder="Find a class or method" aria-label="Find a class or method">
+  <label><input type="checkbox" id="tests" checked> Tests</label>
+  <label><input type="checkbox" id="possible" checked> Possible links</label>
+</header>
+<main><div id="canvas"><div id="stage"></div></div><aside id="info"></aside></main>
+<script type="application/json" id="data">{{data}}</script>
+<script>
+const G = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id), stage = $('stage');
+const NODE_W = 290, NODE_H = 66, GAP_X = 100, GAP_Y = 14, TOP = 46, LEFT = 24;
+const COLORS = { plugin: 'plugin', event: 'event', observer: 'event', interface: 'interface', test: 'test', template: 'interface' };
+const color = n => `var(--${n.level === 0 ? 'changed' : COLORS[n.kind] || 'method'})`;
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+let picked = null, view = { nodes: [], edges: [] };
+
+function draw() {
+  const allowed = new Map(G.nodes.filter(n => $('tests').checked || n.kind !== 'test').map(n => [n.id, n]));
+  const links = G.edges.filter(e => allowed.has(e.from) && allowed.has(e.to) && ($('possible').checked || e.certain));
+  const seen = new Set(G.nodes.filter(n => n.level === 0).map(n => n.id));
+  for (let grew = true; grew;) { grew = false; for (const e of links) if (seen.has(e.from) && !seen.has(e.to)) { seen.add(e.to); grew = true; } }
+  const nodes = [...allowed.values()].filter(n => seen.has(n.id)), edges = links.filter(e => seen.has(e.from));
+  view = { nodes, edges };
+  const columns = [];
+  nodes.forEach(n => (columns[n.level] ||= []).push(n));
+  const pos = new Map();
+  columns.forEach((column, level) => {
+    const rank = n => { const from = edges.filter(e => e.to === n.id && pos.has(e.from)).map(e => pos.get(e.from).y); return from.length ? from.reduce((a, b) => a + b) / from.length : 0; };
+    const ranks = new Map(column.map(n => [n.id, rank(n)]));
+    column.sort((a, b) => (a.kind === 'test') - (b.kind === 'test') || ranks.get(a.id) - ranks.get(b.id));
+    column.forEach((n, i) => pos.set(n.id, { x: LEFT + level * (NODE_W + GAP_X), y: TOP + i * (NODE_H + GAP_Y) }));
+  });
+  const width = LEFT * 2 + columns.length * (NODE_W + GAP_X) - GAP_X, height = TOP + Math.max(1, ...columns.map(c => c?.length || 0)) * (NODE_H + GAP_Y) + 20;
+  stage.replaceChildren(); stage.style.cssText = `width:${width}px;height:${height}px`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', width); svg.setAttribute('height', height);
+  for (const e of edges) {
+    const a = pos.get(e.from), b = pos.get(e.to), path = document.createElementNS(svg.namespaceURI, 'path');
+    const y1 = a.y + NODE_H / 2, y2 = b.y + NODE_H / 2, x1 = a.x + NODE_W;
+    if (b.x > a.x) { const m = (b.x - x1) / 2; path.setAttribute('d', `M${x1},${y1} C${x1 + m},${y1} ${b.x - m},${y2} ${b.x},${y2}`); }
+    else { path.setAttribute('d', `M${x1},${y1} C${x1 + 70},${y1} ${b.x + NODE_W + 70},${y2} ${b.x + NODE_W},${y2}`); }
+    if (!e.certain) path.classList.add('possible');
+    e.path = path; svg.append(path);
+  }
+  stage.append(svg);
+  columns.forEach((_, i) => stage.append(el('div', { className: 'head', textContent: i ? `Affected, step ${i}` : 'Changed', style: `left:${LEFT + i * (NODE_W + GAP_X)}px` })));
+  for (const n of nodes) {
+    const p = pos.get(n.id), first = edges.find(e => e.to === n.id);
+    const card = el('button', { className: 'node', title: n.id, onclick: () => pick(n.id) }, el('b', { textContent: n.label }),
+      el('small', { textContent: n.context || '' }),
+      el('small', { className: 'entry', textContent: n.entry[0] || (n.level ? (first ? first.relation + (first.certain ? '' : ', possible') : '') : n.change || 'changed') }));
+    card.style.cssText = `left:${p.x}px;top:${p.y}px;height:${NODE_H}px;--c:${color(n)}`;
+    n.card = card; stage.append(card);
+  }
+  $('counts').textContent = `${nodes.filter(n => !n.level).length} changed, ${nodes.filter(n => n.level && n.kind !== 'test').length} affected, ${nodes.filter(n => n.kind === 'test').length} tests`;
+  pick(seen.has(picked) ? picked : null);
+}
+
+function pick(id) {
+  picked = picked === id && id !== null && stage.classList.contains('on') ? null : id;
+  const hit = new Set(picked ? [picked] : []), lit = new Set();
+  if (picked) for (const [a, b] of [['from', 'to'], ['to', 'from']]) {
+    const queue = [picked], done = new Set(queue);
+    while (queue.length) { const x = queue.pop(); for (const e of view.edges) if (e[a] === x) { lit.add(e); hit.add(e[b]); if (!done.has(e[b])) { done.add(e[b]); queue.push(e[b]); } } }
+  }
+  stage.classList.toggle('on', !!picked);
+  view.nodes.forEach(n => { n.card.classList.toggle('hit', hit.has(n.id)); n.card.classList.toggle('pick', n.id === picked); });
+  view.edges.forEach(e => e.path.classList.toggle('hit', lit.has(e)));
+  picked ? details(G.nodes.find(n => n.id === picked)) : overview();
+}
+
+const place = x => x.file ? el('code', { textContent: ` ${x.file}:${x.line}` }) : '';
+const section = (title, items) => items.length ? [el('h2', { textContent: title }), el('ul', {}, ...items)] : [];
+function details(n) {
+  const row = (e, other, verb) => el('li', {}, `${verb} ${other}`, el('br'), [e.note, e.via && `through ${e.via}`, !e.certain && 'possible, not certain'].filter(Boolean).join('; '), place(e));
+  $('info').replaceChildren(el('h2', { textContent: n.id }), el('div', {}, place(n)),
+    ...section('Entry points', n.entry.map(t => el('li', { textContent: t }))),
+    ...section('Affects', view.edges.filter(e => e.from === n.id).map(e => row(e, e.to, e.relation))),
+    ...section('Affected because', view.edges.filter(e => e.to === n.id).map(e => row(e, `(${e.relation})`, e.from))),
+    ...section('Calls of unknown type', (G.unresolved[n.id] || []).map(t => el('li', { textContent: t }))));
+}
+function overview() {
+  const legend = [['changed', 'Changed code'], ['method', 'Method'], ['plugin', 'Plugin'], ['event', 'Event or observer'], ['interface', 'Interface or template'], ['test', 'Test']];
+  $('info').replaceChildren(el('h2', { textContent: 'How to read this' }),
+    el('div', { textContent: 'The change is on the left. Its effects spread to the right. Select a box to see its path. Dashed lines are possible, not certain.' }),
+    el('ul', { className: 'legend' }, ...legend.map(([c, t]) => { const i = el('i'); i.style.cssText = `--c:var(--${c})`; return el('li', {}, i, t); })),
+    ...section('Notes', G.warnings.map(t => el('li', { textContent: t }))),
+    ...section('Changed files without symbols', G.skipped.map(t => el('li', { textContent: t }))));
+}
+$('tests').onchange = $('possible').onchange = draw;
+$('search').oninput = e => { const q = e.target.value.trim().toLowerCase(), n = q && view.nodes.find(n => n.id.toLowerCase().includes(q)); picked = null; pick(n ? n.id : null); n && n.card.scrollIntoView({ block: 'center', inline: 'center' }); };
+draw();
+</script>
+</body>
+</html>

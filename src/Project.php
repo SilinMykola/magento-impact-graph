@@ -1,0 +1,109 @@
+<?php
+declare(strict_types=1);
+
+namespace ImpactGraph;
+
+/** Knows where code lives in a Magento checkout. Never executes project code. */
+final class Project
+{
+    /** @var array<string, list<string>> namespace prefix => directories, longest prefix first */
+    private array $psr4 = [];
+    /** @var list<string>|null */
+    private ?array $files = null;
+
+    public function __construct(public readonly string $root)
+    {
+        if (!is_file("$root/app/etc/di.xml")) {
+            throw new \InvalidArgumentException("Not a Magento root (app/etc/di.xml not found): $root");
+        }
+        $this->addPsr4($this->json("$root/composer.json")['autoload']['psr-4'] ?? [], $root);
+        $installed = $this->json("$root/vendor/composer/installed.json");
+        foreach ($installed['packages'] ?? [] as $package) {
+            $dir = "$root/vendor/composer/" . ($package['install-path'] ?? "../{$package['name']}");
+            $this->addPsr4($package['autoload']['psr-4'] ?? [], $dir);
+        }
+        uksort($this->psr4, static fn($a, $b) => strlen($b) <=> strlen($a));
+    }
+
+    public static function detect(string $dir): string
+    {
+        for ($d = realpath($dir) ?: $dir; ; $d = dirname($d)) {
+            if (is_file("$d/app/etc/di.xml")) {
+                return $d;
+            }
+            if ($d === dirname($d)) {
+                throw new \InvalidArgumentException("No Magento root found at or above: $dir");
+            }
+        }
+    }
+
+    public function locate(string $class): ?string
+    {
+        foreach ($this->psr4 as $prefix => $dirs) {
+            if ($prefix !== '' && !str_starts_with($class, $prefix)) {
+                continue;
+            }
+            $relative = str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+            foreach ($dirs as $dir) {
+                if (is_file("$dir/$relative")) {
+                    return realpath("$dir/$relative") ?: null;
+                }
+            }
+        }
+        // Modules in app/code are registered at runtime, not listed in composer.json.
+        $file = "$this->root/app/code/" . str_replace('\\', '/', $class) . '.php';
+        return is_file($file) ? realpath($file) : null;
+    }
+
+    /** @return list<string> every .php, .phtml and .xml file of Magento components, tests included */
+    public function files(): array
+    {
+        if ($this->files !== null) {
+            return $this->files;
+        }
+        $roots = ["$this->root/app/code", "$this->root/lib/internal", "$this->root/app/design", "$this->root/dev/tests"];
+        foreach (['', '/src'] as $sub) {
+            foreach (glob("$this->root/vendor/*/*$sub/registration.php") ?: [] as $registration) {
+                $roots[] = dirname($registration);
+            }
+        }
+        $files = ["$this->root/app/etc/di.xml" => true];
+        foreach (array_filter($roots, 'is_dir') as $dir) {
+            $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+                static fn($f) => !$f->isDir() || !in_array($f->getFilename(), ['node_modules', '.git', 'web', 'i18n'], true)
+            ));
+            foreach ($iterator as $file) {
+                if (in_array($file->getExtension(), ['php', 'phtml', 'xml'], true)) {
+                    $files[$file->getPathname()] = true;
+                }
+            }
+        }
+        return $this->files = array_keys($files);
+    }
+
+    public function relative(string $file): string
+    {
+        $root = (realpath($this->root) ?: $this->root) . '/';
+        return str_starts_with($file, $root) ? substr($file, strlen($root)) : $file;
+    }
+
+    public static function isTest(string $file): bool
+    {
+        return (bool)preg_match('~(^|/)(dev/tests|Tests?)/~', $file);
+    }
+
+    private function addPsr4(array $map, string $base): void
+    {
+        foreach ($map as $prefix => $dirs) {
+            foreach ((array)$dirs as $dir) {
+                $this->psr4[$prefix][] = rtrim("$base/$dir", '/');
+            }
+        }
+    }
+
+    private function json(string $file): array
+    {
+        return is_file($file) ? (json_decode((string)file_get_contents($file), true) ?: []) : [];
+    }
+}

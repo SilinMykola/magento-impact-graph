@@ -1,0 +1,70 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+use ImpactGraph\{Analyzer, HtmlRenderer, McpServer, Project, TextRenderer};
+
+foreach ([$_composer_autoload_path ?? '', __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
+    if ($autoload && is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+ini_set('memory_limit', '2G');
+ini_set('display_errors', 'stderr');
+
+$usage = <<<'TXT'
+Shows what a Magento 2 change affects.
+
+  impact-graph diff [base]           changes since the branch left "base" (default HEAD: uncommitted changes)
+  impact-graph symbol Class[::method]
+  impact-graph mcp                   MCP server on stdin/stdout
+
+  --path=DIR      a path inside the Magento project (default: current directory)
+  --depth=N       levels of callers to follow (default 2)
+  --format=text|json|html
+  --output=FILE   write to a file instead of the terminal
+
+TXT;
+
+$options = ['path' => getcwd(), 'depth' => (string)Analyzer::DEFAULT_DEPTH, 'format' => 'text', 'output' => null];
+$arguments = [];
+foreach (array_slice($argv, 1) as $argument) {
+    if (preg_match('/^--(\w+)=(.*)$/', $argument, $m) && array_key_exists($m[1], $options)) {
+        $options[$m[1]] = $m[2];
+    } elseif (str_starts_with($argument, '-')) {
+        fwrite(STDERR, $usage);
+        exit(in_array($argument, ['-h', '--help'], true) ? 0 : 2);
+    } else {
+        $arguments[] = $argument;
+    }
+}
+$command = $arguments[0] ?? '';
+if (!in_array($command, ['diff', 'symbol', 'mcp'], true) || ($command === 'symbol' && !isset($arguments[1]))
+    || !in_array($options['format'], ['text', 'json', 'html'], true)
+) {
+    fwrite(STDERR, $usage);
+    exit(2);
+}
+try {
+    if ($command === 'mcp') {
+        (new McpServer($options['path']))->run(STDIN, STDOUT);
+        exit(0);
+    }
+    $analyzer = new Analyzer(new Project(Project::detect($options['path'])));
+    $depth = max(1, (int)$options['depth']);
+    $graph = $command === 'diff' ? $analyzer->diff($arguments[1] ?? 'HEAD', $depth) : $analyzer->symbol($arguments[1], $depth);
+    $result = match ($options['format']) {
+        'json' => json_encode($graph->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
+        'html' => (new HtmlRenderer())->render($graph),
+        default => (new TextRenderer())->render($graph),
+    };
+    if ($options['output'] === null) {
+        echo $result;
+    } elseif (file_put_contents($options['output'], $result) === false) {
+        throw new RuntimeException("Cannot write {$options['output']}");
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
+    exit(1);
+}

@@ -211,6 +211,18 @@ XML,
         $module($this->root, 'Nope');
     }
 
+    public function testProjectReachedThroughASymlink(): void
+    {
+        symlink($this->root, "$this->root-link");
+        try {
+            $graph = (new ModuleAnalyzer(new Project("$this->root-link")))->module('Acme_Demo');
+        } finally {
+            unlink("$this->root-link");
+        }
+        self::assertSame('app/code/Acme/Demo/Block/Info.php', $graph->nodes['Acme\Demo\Block\Info']['file']);
+        self::assertArrayHasKey('xml:app/code/Acme/Demo/view/frontend/layout/cms_index_index.xml', $graph->nodes);
+    }
+
     public function testBaseCannotBeAGitOption(): void
     {
         $this->expectException(\InvalidArgumentException::class);

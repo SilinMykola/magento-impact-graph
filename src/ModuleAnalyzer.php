@@ -13,7 +13,7 @@ final class ModuleAnalyzer
     /** Bigger modules are drawn by folder. */
     public const CLASS_LIMIT = 80;
     private const MAX_STEPS = 4;
-    private const XML_KINDS = ['routes', 'module', 'acl', 'config'];
+    private const XML_KINDS = ['routes', 'module', 'acl'];
 
     private readonly ClassRepository $classes;
     private Wiring $wiring;

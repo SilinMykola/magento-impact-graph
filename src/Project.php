@@ -13,8 +13,12 @@ final class Project
     /** @var array<string, string>|null */
     private ?array $modules = null;
 
-    public function __construct(public readonly string $root)
+    public readonly string $root;
+
+    public function __construct(string $root)
     {
+        // One spelling of every path, also when the project is reached through a symlink.
+        $this->root = $root = realpath($root) ?: $root;
         if (!is_file("$root/app/etc/di.xml")) {
             throw new \InvalidArgumentException("Not a Magento root (app/etc/di.xml not found): $root");
         }
@@ -102,7 +106,7 @@ final class Project
 
     public function relative(string $file): string
     {
-        $root = (realpath($this->root) ?: $this->root) . '/';
+        $root = $this->root . '/';
         return str_starts_with($file, $root) ? substr($file, strlen($root)) : $file;
     }
 

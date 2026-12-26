@@ -1,13 +1,19 @@
 # magento-impact-graph
 
-Shows what a Magento 2 or Mage-OS change affects **before** you merge it: callers, plugins, DI preferences, observers, cron jobs, Web API routes and tests.
+Draws two graphs of Magento 2 and Mage-OS code:
 
-It starts from a diff, not from the whole code base, so the result is a small graph you can read. There is no index to build or keep fresh, and no project code is executed.
+- **a module**: what makes Magento run it (events, plugins, routes, cron, controllers, layout), how its classes work together, and which modules it needs;
+- **a change** (branch or pull request): what it affects, such as callers, plugins, DI preferences, observers, cron jobs, Web API routes and tests.
+
+There is no index to build or keep fresh, and no project code is executed.
 
 ## Use
 
 ```bash
 composer require --dev silinmykola/magento-impact-graph
+
+vendor/bin/impact-graph module Vendor_Module --format=html --output=module.html
+vendor/bin/impact-graph module Magento_Catalog Model/Product               # one folder of a large module
 
 vendor/bin/impact-graph diff origin/2.4-develop                            # report in the terminal
 vendor/bin/impact-graph diff origin/2.4-develop --format=html --output=impact.html
@@ -19,7 +25,7 @@ vendor/bin/impact-graph symbol 'Magento\Catalog\Model\Product::getIdentities'
 | Option | Meaning |
 |---|---|
 | `--path=DIR` | a path inside the Magento project, default: current directory |
-| `--depth=N` | levels of callers to follow, default 2 |
+| `--depth=N` | levels of callers to follow for a change, default 2 |
 | `--format=text\|json\|html` | the HTML page is one file and makes no network requests |
 | `--output=FILE` | write to a file |
 
@@ -33,6 +39,7 @@ claude mcp add magento-impact -- /path/to/vendor/bin/impact-graph mcp --path=/pa
 
 | Tool | Answers |
 |---|---|
+| `magento_module_graph` | How is this module built? |
 | `magento_impact_of_diff` | What do the current changes affect? |
 | `magento_impact_of_symbol` | What depends on this class or method? |
 

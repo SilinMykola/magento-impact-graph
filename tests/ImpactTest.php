@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace ImpactGraph\Tests;
 
-use ImpactGraph\{Analyzer, Graph, HtmlRenderer, McpServer, Project, TextRenderer};
+use ImpactGraph\{Analyzer, Graph, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, TextRenderer};
 use PHPUnit\Framework\TestCase;
 
 final class ImpactTest extends TestCase
@@ -62,6 +62,11 @@ PHP,
     </type>
 </config>
 XML,
+            'app/code/Acme/Demo/etc/module.xml' => '<config><module name="Acme_Demo"/></config>',
+            'app/code/Acme/Demo/Block/Info.php' => 'namespace Acme\Demo\Block; class Info { public function __construct(\Acme\Demo\Api\FooInterface $foo, \Acme\Other\Model\Thing $t) {} }',
+            'app/code/Acme/Demo/view/frontend/layout/cms_index_index.xml' => "<page>\n<!-- Acme\Demo\Model\Bar -->\n<block class=\"Acme\Demo\Block\Info\"/></page>",
+            'app/code/Acme/Other/etc/module.xml' => '<config><module name="Acme_Other"/></config>',
+            'app/code/Acme/Other/Model/Thing.php' => 'namespace Acme\Other\Model; class Thing { public function run() { return new \Acme\Demo\Model\Bar(); } }',
             'app/code/Acme/Demo/etc/events.xml' => '<config><event name="acme_foo_load"><observer name="l" instance="Acme\Demo\Observer\Log"/></event></config>',
             'app/code/Acme/Demo/etc/webapi.xml' => '<routes><route url="/V1/foo/:id" method="GET"><service class="Acme\Demo\Api\FooInterface" method="load"/></route></routes>',
             'app/code/Acme/Demo/etc/crontab.xml' => '<config><group id="default"><job name="acme_job" instance="Acme\Demo\Model\Consumer" method="viaFactory"/></group></config>',
@@ -164,6 +169,48 @@ XML,
         self::assertSame(['Acme\Demo\Model\Foo::other'], $this->changed($this->analyzer()->diff('base')));
     }
 
+    public function testModuleGraph(): void
+    {
+        $graph = (new ModuleAnalyzer(new Project($this->root)))->module('Acme_Demo');
+        $api = 'Acme\Demo\Api\FooInterface';
+
+        $this->assertEdge($graph, 'route:GET /V1/foo/:id', 'runs', $api);
+        $this->assertEdge($graph, 'cron:acme_job', 'runs', 'Acme\Demo\Model\Consumer');
+        $this->assertEdge($graph, 'event:acme_foo_load', 'runs', 'Acme\Demo\Observer\Log');
+        $this->assertEdge($graph, 'xml:app/code/Acme/Demo/view/frontend/layout/cms_index_index.xml', 'uses', 'Acme\Demo\Block\Info');
+        self::assertSame(3, $graph->edges['xml:app/code/Acme/Demo/view/frontend/layout/cms_index_index.xml|Acme\Demo\Block\Info|uses']['line']);
+        $this->assertEdge($graph, 'used by:Acme_Other', 'uses', 'Acme\Demo\Model\Bar');
+        $this->assertEdge($graph, $api, 'implemented by', 'Acme\Demo\Model\Foo');
+        $this->assertEdge($graph, $api, 'intercepted by', 'Acme\Demo\Plugin\FooPlugin');
+        $this->assertEdge($graph, 'Acme\Demo\Model\Consumer', 'uses', 'Acme\Demo\Model\Foo');
+        $this->assertEdge($graph, 'Acme\Demo\Block\Info', 'uses', 'needs:Acme_Other');
+        self::assertArrayNotHasKey('Acme\Demo\Test\Unit\FooTest', $graph->nodes);
+        self::assertSame(['Plugin\Off'], $graph->skipped);
+        foreach ($graph->edges as $edge) {
+            self::assertArrayHasKey($edge['from'], $graph->nodes);
+            self::assertArrayHasKey($edge['to'], $graph->nodes);
+        }
+        self::assertGreaterThanOrEqual(0, min(array_column($graph->nodes, 'level')));
+        self::assertStringContainsString('Web API: GET /V1/foo/:id', (new ModuleTextRenderer())->render($graph));
+    }
+
+    public function testLargeModuleIsGroupedAndAFolderCanBeOpened(): void
+    {
+        for ($i = 0; $i <= ModuleAnalyzer::CLASS_LIMIT; $i++) {
+            $this->write("app/code/Acme/Demo/Model/Many/C$i.php", "<?php\nnamespace Acme\Demo\Model\Many; class C$i { public function a() { return new \Acme\Demo\Model\Bar(); } }");
+        }
+        $module = static fn(string $root, ?string $folder) => (new ModuleAnalyzer(new Project($root)))->module('Acme_Demo', $folder);
+
+        $grouped = $module($this->root, null);
+        self::assertArrayHasKey('Acme\Demo\Model\Many\*', $grouped->nodes);
+        self::assertArrayHasKey('all:Web API', $grouped->nodes);
+        self::assertStringContainsString('Model/Many', implode($grouped->warnings));
+        self::assertArrayHasKey('Acme\Demo\Model\Many\C7', $module($this->root, 'Model/Many')->nodes);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $module($this->root, 'Nope');
+    }
+
     public function testBaseCannotBeAGitOption(): void
     {
         $this->expectException(\InvalidArgumentException::class);
@@ -189,12 +236,14 @@ XML,
 
         self::assertSame('2025-06-18', $call('initialize', ['protocolVersion' => '2025-06-18'])['result']['protocolVersion']);
         self::assertNull($server->handle(['jsonrpc' => '2.0', 'method' => 'notifications/initialized']));
-        self::assertCount(2, $call('tools/list')['result']['tools']);
+        self::assertCount(3, $call('tools/list')['result']['tools']);
         self::assertSame(-32601, $call('nope')['error']['code']);
         self::assertSame(-32700, $server->handle(null)['error']['code']);
 
         $found = $call('tools/call', ['name' => 'magento_impact_of_symbol', 'arguments' => ['symbol' => '\Acme\Demo\Model\Foo::load']]);
         self::assertStringContainsString('FooPlugin::afterLoad', $found['result']['content'][0]['text']);
+        $module = $call('tools/call', ['name' => 'magento_module_graph', 'arguments' => ['module' => 'Acme_Demo']]);
+        self::assertStringContainsString('What starts it', $module['result']['content'][0]['text']);
         $missing = $call('tools/call', ['name' => 'magento_impact_of_symbol', 'arguments' => ['symbol' => 'Acme\Nope']]);
         self::assertTrue($missing['result']['isError']);
     }

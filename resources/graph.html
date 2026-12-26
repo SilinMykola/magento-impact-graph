@@ -21,7 +21,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #stage { position: relative; }
 svg { position: absolute; inset: 0; pointer-events: none; }
 path { fill: none; stroke: var(--edge); stroke-width: 1.5; } path.possible { stroke-dasharray: 5 4; }
-.on path { opacity: .12; } .on path.hit { opacity: 1; stroke: var(--changed); stroke-width: 2.2; }
+.module path { opacity: .4; } .on path, .module.on path { opacity: .1; } .on path.hit, .module.on path.hit { opacity: 1; stroke: var(--changed); stroke-width: 2.2; }
 .head { position: absolute; top: 14px; color: var(--muted); font-size: 13px; }
 .node { position: absolute; width: 290px; text-align: left; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
   border-left: 5px solid var(--c); border-radius: 7px; padding: 7px 10px; cursor: pointer; overflow: hidden; }
@@ -40,8 +40,8 @@ aside ul { margin: 0; padding-left: 18px; } aside li { margin-bottom: 6px; } cod
 <header>
   <h1>{{title}}</h1><span id="counts"></span>
   <input type="search" id="search" placeholder="Find a class or method" aria-label="Find a class or method">
-  <label><input type="checkbox" id="tests" checked> Tests</label>
-  <label><input type="checkbox" id="possible" checked> Possible links</label>
+  <span id="filters"><label><input type="checkbox" id="tests" checked> Tests</label>
+  <label><input type="checkbox" id="possible" checked> Possible links</label></span>
 </header>
 <main><div id="canvas"><div id="stage"></div></div><aside id="info"></aside></main>
 <script type="application/json" id="data">{{data}}</script>
@@ -49,8 +49,9 @@ aside ul { margin: 0; padding-left: 18px; } aside li { margin-bottom: 6px; } cod
 const G = JSON.parse(document.getElementById('data').textContent);
 const $ = id => document.getElementById(id), stage = $('stage');
 const NODE_W = 290, NODE_H = 66, GAP_X = 100, GAP_Y = 14, TOP = 46, LEFT = 24;
-const COLORS = { plugin: 'plugin', event: 'event', observer: 'event', interface: 'interface', test: 'test', template: 'interface' };
-const color = n => `var(--${n.level === 0 ? 'changed' : COLORS[n.kind] || 'method'})`;
+const COLORS = { plugin: 'plugin', event: 'event', observer: 'event', interface: 'interface', test: 'test', template: 'interface', target: 'plugin', route: 'changed', xml: 'test', module: 'interface' };
+const MODULE = G.view === 'module';
+const color = n => `var(--${n.level === 0 && !MODULE ? 'changed' : COLORS[n.kind] || 'method'})`;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 let picked = null, view = { nodes: [], edges: [] };
 
@@ -64,8 +65,12 @@ function draw() {
   const columns = [];
   nodes.forEach(n => (columns[n.level] ||= []).push(n));
   const pos = new Map();
-  columns.forEach((column, level) => {
-    const rank = n => { const from = edges.filter(e => e.to === n.id && pos.has(e.from)).map(e => pos.get(e.from).y); return from.length ? from.reduce((a, b) => a + b) / from.length : 0; };
+  const near = new Map(nodes.map(n => [n.id, { left: [], right: [] }]));
+  edges.forEach(e => { near.get(e.to).left.push(e.from); near.get(e.from).right.push(e.to); });
+  // Sweep right, left and right again, so that connected boxes end up side by side.
+  for (const side of MODULE ? ['left', 'right', 'left', 'right', 'left'] : ['left']) (side === 'left' ? columns.map((c, i) => [c, i]) : columns.map((c, i) => [c, i]).reverse()).forEach(([column, level]) => {
+    if (!column) return;
+    const rank = n => { const ys = near.get(n.id)[side].filter(id => pos.has(id)).map(id => pos.get(id).y); return ys.length ? ys.reduce((a, b) => a + b) / ys.length : pos.get(n.id)?.y ?? 0; };
     const ranks = new Map(column.map(n => [n.id, rank(n)]));
     column.sort((a, b) => (a.kind === 'test') - (b.kind === 'test') || ranks.get(a.id) - ranks.get(b.id));
     column.forEach((n, i) => pos.set(n.id, { x: LEFT + level * (NODE_W + GAP_X), y: TOP + i * (NODE_H + GAP_Y) }));
@@ -83,25 +88,31 @@ function draw() {
     e.path = path; svg.append(path);
   }
   stage.append(svg);
-  columns.forEach((_, i) => stage.append(el('div', { className: 'head', textContent: i ? `Affected, step ${i}` : 'Changed', style: `left:${LEFT + i * (NODE_W + GAP_X)}px` })));
+  columns.forEach((_, i) => stage.append(el('div', { className: 'head', textContent: heading(i, columns.length - 1), style: `left:${LEFT + i * (NODE_W + GAP_X)}px` })));
   for (const n of nodes) {
     const p = pos.get(n.id), first = edges.find(e => e.to === n.id);
     const card = el('button', { className: 'node', title: n.id, onclick: () => pick(n.id) }, el('b', { textContent: n.label }),
       el('small', { textContent: n.context || '' }),
-      el('small', { className: 'entry', textContent: n.entry[0] || (n.level ? (first ? first.relation + (first.certain ? '' : ', possible') : '') : n.change || 'changed') }));
+      el('small', { className: 'entry', textContent: n.entry[0] || (n.level ? (first && !MODULE ? first.relation + (first.certain ? '' : ', possible') : '') : MODULE ? '' : n.change || 'changed') }));
     card.style.cssText = `left:${p.x}px;top:${p.y}px;height:${NODE_H}px;--c:${color(n)}`;
     n.card = card; stage.append(card);
   }
-  $('counts').textContent = `${nodes.filter(n => !n.level).length} changed, ${nodes.filter(n => n.level && n.kind !== 'test').length} affected, ${nodes.filter(n => n.kind === 'test').length} tests`;
+  $('counts').textContent = MODULE ? `${nodes.filter(n => !n.level).length} starts, ${nodes.filter(n => n.level && n.level < columns.length - 1).length} boxes in the module, ${edges.length} links` : `${nodes.filter(n => !n.level).length} changed, ${nodes.filter(n => n.level && n.kind !== 'test').length} affected, ${nodes.filter(n => n.kind === 'test').length} tests`;
   pick(seen.has(picked) ? picked : null);
+}
+
+function heading(i, last) {
+  if (!MODULE) return i ? `Affected, step ${i}` : 'Changed';
+  return i === 0 ? 'What starts it' : i === last && G.nodes.some(n => n.level === i && n.id.startsWith('needs:')) ? 'What it needs and dispatches' : `Module, step ${i}`;
 }
 
 function pick(id) {
   picked = picked === id && id !== null && stage.classList.contains('on') ? null : id;
   const hit = new Set(picked ? [picked] : []), lit = new Set();
+  // A module is densely linked, so only the way to the box is followed to its end; what it uses is one step.
   if (picked) for (const [a, b] of [['from', 'to'], ['to', 'from']]) {
     const queue = [picked], done = new Set(queue);
-    while (queue.length) { const x = queue.pop(); for (const e of view.edges) if (e[a] === x) { lit.add(e); hit.add(e[b]); if (!done.has(e[b])) { done.add(e[b]); queue.push(e[b]); } } }
+    while (queue.length) { const x = queue.pop(); for (const e of view.edges) if (e[a] === x) { lit.add(e); hit.add(e[b]); if (!done.has(e[b]) && !(MODULE && a === 'from')) { done.add(e[b]); queue.push(e[b]); } } }
   }
   stage.classList.toggle('on', !!picked);
   view.nodes.forEach(n => { n.card.classList.toggle('hit', hit.has(n.id)); n.card.classList.toggle('pick', n.id === picked); });
@@ -110,23 +121,26 @@ function pick(id) {
 }
 
 const place = x => x.file ? el('code', { textContent: ` ${x.file}:${x.line}` }) : '';
+const name = id => id.replace(/^(needs|used by|event|controller|cli|xml|all|route|cron):/, '');
 const section = (title, items) => items.length ? [el('h2', { textContent: title }), el('ul', {}, ...items)] : [];
 function details(n) {
   const row = (e, other, verb) => el('li', {}, `${verb} ${other}`, el('br'), [e.note, e.via && `through ${e.via}`, !e.certain && 'possible, not certain'].filter(Boolean).join('; '), place(e));
-  $('info').replaceChildren(el('h2', { textContent: n.id }), el('div', {}, place(n)),
+  $('info').replaceChildren(el('h2', { textContent: name(n.id) }), el('div', {}, place(n)),
     ...section('Entry points', n.entry.map(t => el('li', { textContent: t }))),
-    ...section('Affects', view.edges.filter(e => e.from === n.id).map(e => row(e, e.to, e.relation))),
-    ...section('Affected because', view.edges.filter(e => e.to === n.id).map(e => row(e, `(${e.relation})`, e.from))),
+    ...section(MODULE ? 'Leads to' : 'Affects', view.edges.filter(e => e.from === n.id).map(e => row(e, name(e.to), e.relation))),
+    ...section(MODULE ? 'Comes from' : 'Affected because', view.edges.filter(e => e.to === n.id).map(e => row(e, `(${e.relation})`, name(e.from)))),
     ...section('Calls of unknown type', (G.unresolved[n.id] || []).map(t => el('li', { textContent: t }))));
 }
 function overview() {
-  const legend = [['changed', 'Changed code'], ['method', 'Method'], ['plugin', 'Plugin'], ['event', 'Event or observer'], ['interface', 'Interface or template'], ['test', 'Test']];
+  const legend = MODULE ? [['changed', 'Route, cron job, command'], ['event', 'Event or observer'], ['plugin', 'Plugin or its target'], ['test', 'Layout, UI component, XML'], ['interface', 'Interface or another module'], ['method', 'Class']] : [['changed', 'Changed code'], ['method', 'Method'], ['plugin', 'Plugin'], ['event', 'Event or observer'], ['interface', 'Interface or template'], ['test', 'Test']];
   $('info').replaceChildren(el('h2', { textContent: 'How to read this' }),
-    el('div', { textContent: 'The change is on the left. Its effects spread to the right. Select a box to see its path. Dashed lines are possible, not certain.' }),
+    el('div', { textContent: MODULE ? 'On the left is everything that makes Magento run the module. Its classes follow in the order they are reached. On the right are the modules it needs and the events it dispatches. Select a box to see its path.' : 'The change is on the left. Its effects spread to the right. Select a box to see its path. Dashed lines are possible, not certain.' }),
     el('ul', { className: 'legend' }, ...legend.map(([c, t]) => { const i = el('i'); i.style.cssText = `--c:var(--${c})`; return el('li', {}, i, t); })),
     ...section('Notes', G.warnings.map(t => el('li', { textContent: t }))),
-    ...section('Changed files without symbols', G.skipped.map(t => el('li', { textContent: t }))));
+    ...section(MODULE ? 'Classes without found links' : 'Changed files without symbols', G.skipped.map(t => el('li', { textContent: t }))));
 }
+$('filters').hidden = MODULE;
+stage.classList.toggle('module', MODULE);
 $('tests').onchange = $('possible').onchange = draw;
 $('search').oninput = e => { const q = e.target.value.trim().toLowerCase(), n = q && view.nodes.find(n => n.id.toLowerCase().includes(q)); picked = null; pick(n ? n.id : null); n && n.card.scrollIntoView({ block: 'center', inline: 'center' }); };
 draw();

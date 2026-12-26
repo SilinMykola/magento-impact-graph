@@ -17,6 +17,8 @@ final class Graph
     /** @var array<string, list<string>> call sites whose receiver type is unknown */
     public array $unresolved = [];
     public string $title = '';
+    /** "impact" or "module" */
+    public string $view = 'impact';
 
     /** @return bool true if the node is new */
     public function node(string $id, int $level, string $kind, array $data = []): bool
@@ -39,6 +41,7 @@ final class Graph
     {
         return [
             'title' => $this->title,
+            'view' => $this->view,
             'nodes' => array_values($this->nodes),
             'edges' => array_values($this->edges),
             'unresolved' => $this->unresolved ?: new \stdClass(),

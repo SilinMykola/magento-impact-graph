@@ -10,6 +10,8 @@ final class Project
     private array $psr4 = [];
     /** @var list<string>|null */
     private ?array $files = null;
+    /** @var array<string, string>|null */
+    private ?array $modules = null;
 
     public function __construct(public readonly string $root)
     {
@@ -80,6 +82,22 @@ final class Project
             }
         }
         return $this->files = array_keys($files);
+    }
+
+    /** @return array<string, string> Vendor_Module => directory */
+    public function modules(): array
+    {
+        if ($this->modules === null) {
+            $this->modules = [];
+            foreach ($this->files() as $file) {
+                if (str_ends_with($file, '/etc/module.xml') && !self::isTest($this->relative($file))
+                    && preg_match('/<module\s[^>]*name="([^"]+)"/', (string)file_get_contents($file), $m)
+                ) {
+                    $this->modules[$m[1]] = dirname($file, 2);
+                }
+            }
+        }
+        return $this->modules;
     }
 
     public function relative(string $file): string

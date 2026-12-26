@@ -56,15 +56,18 @@ final class McpServer
     private function call(string $tool, array $arguments): array
     {
         try {
-            $analyzer = new Analyzer(new Project(Project::detect((string)($arguments['path'] ?? $this->directory))));
+            $project = new Project(Project::detect((string)($arguments['path'] ?? $this->directory)));
+            $analyzer = new Analyzer($project);
             $depth = max(1, min(4, (int)($arguments['depth'] ?? Analyzer::DEFAULT_DEPTH)));
             $graph = match ($tool) {
                 'magento_impact_of_diff' => $analyzer->diff((string)($arguments['base'] ?? 'HEAD'), $depth),
                 'magento_impact_of_symbol' => $analyzer->symbol((string)($arguments['symbol'] ?? ''), $depth),
+                'magento_module_graph' => (new ModuleAnalyzer($project))
+                    ->module((string)($arguments['module'] ?? ''), isset($arguments['folder']) ? (string)$arguments['folder'] : null),
                 default => throw new \InvalidArgumentException("Unknown tool: $tool"),
             };
             $text = ($arguments['format'] ?? 'text') === 'json'
-                ? json_encode($graph->toArray(), JSON_UNESCAPED_SLASHES) : (new TextRenderer())->render($graph);
+                ? json_encode($graph->toArray(), JSON_UNESCAPED_SLASHES) : ($graph->view === 'module' ? new ModuleTextRenderer() : new TextRenderer())->render($graph);
             return ['content' => [['type' => 'text', 'text' => $text]]];
         } catch (\Throwable $e) {
             return ['content' => [['type' => 'text', 'text' => $e->getMessage()]], 'isError' => true];
@@ -83,6 +86,10 @@ final class McpServer
             'inputSchema' => ['type' => 'object', 'properties' => $own + $common, 'required' => $required],
         ];
         return [
+            $tool('magento_module_graph', 'How a Magento 2 module is built: events, plugins, routes, cron and layout that start it, '
+                . 'links between its classes, and the modules it needs. Use it to get to know a module.',
+                ['module' => ['type' => 'string', 'description' => 'Vendor_Module'],
+                    'folder' => ['type' => 'string', 'description' => 'Only this folder, for example "Model/Product". For large modules.']], ['module']),
             $tool('magento_impact_of_diff', 'What the current Magento 2 changes affect: callers, plugins, DI preferences, observers, '
                 . 'cron jobs, Web API routes and tests. Compares the working tree with the point where the branch left "base".',
                 ['base' => ['type' => 'string', 'description' => 'Branch or commit to compare with, for example "origin/main". Default HEAD (uncommitted changes).']], []),

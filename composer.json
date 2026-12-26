@@ -1,6 +1,6 @@
 {
     "name": "silinmykola/magento-impact-graph",
-    "description": "Shows what a Magento 2 / Mage-OS code change affects: callers, plugins, preferences, observers, cron jobs and Web API routes. CLI and MCP server.",
+    "description": "Graphs of a Magento 2 / Mage-OS module and of what a code change affects. CLI and MCP server.",
     "type": "library",
     "license": "MIT",
     "require": {

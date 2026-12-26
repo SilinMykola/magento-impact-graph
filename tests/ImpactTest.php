@@ -46,6 +46,7 @@ PHP,
             'app/code/Acme/Demo/Plugin/FooPlugin.php' => 'namespace Acme\Demo\Plugin; class FooPlugin { public function afterLoad($s, $r) { return $this->help($r); } private function help($r) { return $r; } }',
             'app/code/Acme/Demo/Plugin/Off.php' => 'namespace Acme\Demo\Plugin; class Off { public function beforeLoad($s) {} }',
             'app/code/Acme/Demo/Observer/Log.php' => 'namespace Acme\Demo\Observer; class Log { public function execute($o) {} }',
+            'dev/tests/integration/tmp/sandbox/generated/code/Acme/Demo/Model/Foo/Interceptor.php' => 'namespace Acme\Demo\Model\Foo; class Interceptor extends \Acme\Demo\Model\Foo { public function load(int $id) { return parent::load($id); } }',
             'app/code/Acme/Demo/Test/Unit/FooTest.php' => <<<'PHP'
 namespace Acme\Demo\Test\Unit;
 class FooTest { private $foo;
@@ -105,6 +106,7 @@ XML,
 
         self::assertArrayNotHasKey('Acme\Demo\Model\Consumer::unrelated', $graph->nodes);
         self::assertArrayNotHasKey('Acme\Demo\Plugin\Off::beforeLoad', $graph->nodes);
+        self::assertArrayNotHasKey('Acme\Demo\Model\Foo\Interceptor::load', $graph->nodes);
         self::assertSame(['app/code/Acme/Demo/Model/Consumer.php:12'], $graph->unresolved['Acme\Demo\Model\Foo::load']);
     }
 

@@ -77,7 +77,7 @@ final class Project
         foreach (array_filter($roots, 'is_dir') as $dir) {
             $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
                 new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
-                static fn($f) => !$f->isDir() || !in_array($f->getFilename(), ['node_modules', '.git', 'web', 'i18n'], true)
+                static fn($f) => !$f->isDir() || !in_array($f->getFilename(), ['node_modules', '.git', 'web', 'i18n', 'generated', 'tmp'], true)
             ));
             foreach ($iterator as $file) {
                 if (in_array($file->getExtension(), ['php', 'phtml', 'xml'], true)) {

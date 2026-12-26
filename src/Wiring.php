@@ -29,19 +29,32 @@ final class Wiring
     /** @var array<string, string> */
     public array $errors = [];
 
-    public static function fromProject(Project $project): self
+    /** @var array<string, array<string, array<string, array<string, array>>>> scope => target type => its name as written => plugin name => attributes, as Magento merges them */
+    private array $scopes = [];
+    /** @var array<string, array<string, list<array>>> interface => area => every preference, the last one wins */
+    public array $preferenceDeclarations = [];
+
+    /** @param list<string> $include read these modules even if they are disabled */
+    public static function fromProject(Project $project, array $include = []): self
     {
         $wiring = new self();
-        foreach ($project->files() as $file) {
-            if (preg_match('~/etc/(.*/)?(di|events|crontab|webapi)\.xml$~', $file) && !Project::isTest($project->relative($file))) {
-                $wiring->read((string)file_get_contents($file), $project->relative($file));
+        foreach (glob("$project->root/app/etc/{di.xml,*/di.xml}", GLOB_BRACE) ?: [] as $file) {
+            $wiring->read((string)file_get_contents($file), $project->relative($file));
+        }
+        $directories = $project->modules();
+        foreach ($project->moduleOrder() as $module => $enabled) {
+            if (!isset($directories[$module]) || (!$enabled && !in_array($module, $include, true))) {
+                continue;
+            }
+            foreach (glob("$directories[$module]/etc/{,*/}{di,events,crontab,webapi}.xml", GLOB_BRACE) ?: [] as $file) {
+                $wiring->read((string)file_get_contents($file), $project->relative($file), $module);
             }
         }
         $wiring->link();
         return $wiring;
     }
 
-    public function read(string $xml, string $file): void
+    public function read(string $xml, string $file, ?string $module = null): void
     {
         $document = new \DOMDocument();
         $previous = libxml_use_internal_errors(true);
@@ -57,12 +70,13 @@ final class Wiring
         $area = ($m[1] ?? '') ?: 'global';
         $xpath = new \DOMXPath($document);
         $attr = static fn(\DOMElement $e, string $n): string => ltrim(trim($e->getAttribute($n)), '\\');
-        $at = static fn(\DOMElement $e): array => ['area' => $area, 'file' => $file, 'line' => $e->getLineNo()];
+        $at = static fn(\DOMElement $e): array => ['area' => $area, 'file' => $file, 'line' => $e->getLineNo(), 'module' => $module];
 
         foreach ($xpath->query('/config/preference') as $node) {
             $for = $attr($node, 'for');
             $this->preferences[$attr($node, 'type')][] = ['for' => $for] + $at($node);
             $this->preferenceFor[$for][$area] = $attr($node, 'type');
+            $this->preferenceDeclarations[$for][$area][] = ['type' => $attr($node, 'type')] + $at($node);
         }
         foreach ($xpath->query('/config/virtualType') as $node) {
             $name = $attr($node, 'name');
@@ -80,10 +94,21 @@ final class Wiring
             $this->arguments[$argument['receiver']][] = $argument;
             $this->argumentsWith[$argument['value']][] = $argument;
         }
-        foreach ($xpath->query('/config/type/plugin') as $node) {
+        $scope = str_starts_with($file, 'app/etc/') ? 'primary' : $area;
+        foreach ($xpath->query('/config/type | /config/virtualType') as $node) {
+            // Magento merges XML by the name as written, so "\Vendor\Class" and "Vendor\Class" are two nodes, first come first.
+            $this->scopes[$scope][$attr($node, 'name')][$node->getAttribute('name')] ??= [];
+        }
+        foreach ($xpath->query('/config/type/plugin | /config/virtualType/plugin') as $node) {
             $target = $attr($node->parentNode, 'name');
             $name = $node->getAttribute('name');
             // The same plugin can be declared in several files: later attributes are merged over earlier ones.
+            $attributes = &$this->scopes[$scope][$target][$node->parentNode->getAttribute('name')][$name];
+            $attributes = array_filter(['type' => $attr($node, 'type') ?: null, 'module' => $node->hasAttribute('type') ? $module : null,
+                'sortOrder' => $node->hasAttribute('sortOrder') ? (int)$node->getAttribute('sortOrder') : null,
+                'disabled' => $node->hasAttribute('disabled') ? in_array($node->getAttribute('disabled'), ['true', '1'], true) : null,
+            ], static fn($v) => $v !== null) + ($attributes ?? []);
+            unset($attributes);
             $declaration = &$this->plugins[$target]["$area/$name"];
             $declaration ??= ['name' => $name, 'target' => $target, 'type' => '', 'sortOrder' => null, 'disabled' => false] + $at($node);
             if ($node->hasAttribute('type')) {
@@ -120,12 +145,56 @@ final class Wiring
         foreach ($this->plugins as $target => $declarations) {
             foreach ($declarations as $key => $plugin) {
                 if ($plugin['type'] === '') {
+                    // An area can change a global plugin without repeating its class.
+                    $plugin['type'] = $declarations["global/{$plugin['name']}"]['type'] ?? '';
+                    $this->plugins[$target][$key] = $plugin;
+                }
+                if ($plugin['type'] === '') {
                     unset($this->plugins[$target][$key]);
                     continue;
                 }
                 $this->pluginTargets[$plugin['type']][] = $plugin;
             }
         }
+    }
+
+    /**
+     * Several modules set a different class for the same type in the same area. The module that is loaded last wins.
+     *
+     * @return array{for: string, area: string, winner: array, others: list<array>}|null
+     */
+    public function preferenceConflict(string $for, string $area): ?array
+    {
+        $byModule = [];
+        foreach ($this->preferenceDeclarations[$for][$area] ?? [] as $declaration) {
+            if ($declaration['module'] !== null) {
+                $byModule[$declaration['module']] = $declaration;
+            }
+        }
+        $winner = array_pop($byModule);
+        $others = array_values(array_filter($byModule, static fn($d) => $d['type'] !== $winner['type']));
+        return $others ? ['for' => $for, 'area' => $area, 'winner' => $winner, 'others' => $others] : null;
+    }
+
+    /** @return list<string> areas in which plugins are declared */
+    public function pluginAreas(): array
+    {
+        return array_values(array_diff(array_keys($this->scopes), ['primary', 'global']));
+    }
+
+    /** @return array<string, array> plugin name => attributes, for one type in one area, merged from the wider scopes */
+    public function pluginsIn(string $target, string $area): array
+    {
+        $merged = [];
+        foreach (array_unique(['primary', 'global', $area]) as $scope) {
+            foreach ($this->scopes[$scope][$target] ?? [] as $plugins) {
+                foreach ($plugins as $name => $attributes) {
+                    // Magento sets a missing sortOrder to 0 in every scope, so an area can reset it.
+                    $merged[$name] = $attributes + ['sortOrder' => 0] + ($merged[$name] ?? []);
+                }
+            }
+        }
+        return $merged;
     }
 
     /** The real class behind a virtual type. */

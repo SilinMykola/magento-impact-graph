@@ -15,6 +15,7 @@ final class TextRenderer
         if (!$roots) {
             $out[] = 'No changed methods or XML declarations were found.';
         }
+        $this->check($graph, $out);
         $children = [];
         foreach ($graph->edges as $edge) {
             $children[$edge['from']][] = $edge;
@@ -29,6 +30,10 @@ final class TextRenderer
             if (empty($children[$id])) {
                 $out[] = '- nothing found that depends on it';
             }
+            $out[] = '';
+        }
+        foreach (Sections::of($graph) as $title => $lines) {
+            array_push($out, "## $title", ...$lines);
             $out[] = '';
         }
         if ($graph->unresolved) {
@@ -46,6 +51,26 @@ final class TextRenderer
             }
         }
         return implode("\n", $out);
+    }
+
+    private function check(Graph $graph, array &$out): void
+    {
+        $check = array_filter($graph->check ?? []);
+        if (!$check) {
+            return;
+        }
+        $out[] = '## What to check';
+        if ($entryPoints = $check['entryPoints'] ?? []) {
+            array_push($out, 'Ways into the affected code:', ...array_map(static fn($e) => "- {$e['label']} ({$e['node']})", $entryPoints));
+        }
+        if ($commands = $check['commands'] ?? []) {
+            array_push($out, 'Tests that reach it, to run from the Magento root:',
+                ...array_map(static fn($c) => "- {$c['kind']}: " . ($c['command'] ?? $c['file']), $commands));
+        }
+        if ($untested = $check['untested'] ?? []) {
+            array_push($out, 'No test was found that reaches:', ...array_map(static fn($id) => "- $id", $untested));
+        }
+        $out[] = '';
     }
 
     private function branch(Graph $graph, array $children, string $id, int $indent, array &$printed, array &$out): void

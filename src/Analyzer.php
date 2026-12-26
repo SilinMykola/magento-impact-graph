@@ -9,13 +9,14 @@ final class Analyzer
     public const DEFAULT_DEPTH = 2;
     /** Callers shown per method. More than this is reported, not hidden. */
     private const CALLER_LIMIT = 25;
-    private const LIMITS = 'Static analysis: variable method names, event names built at runtime '
-        . 'and the module sequence are not followed.';
+    private const LIMITS = 'Static analysis: variable method names and event names '
+        . 'built at runtime are not followed.';
 
     private readonly ClassRepository $classes;
     private ?Wiring $wiring = null;
     /** @var array<string, list<array>>|null */
     private ?array $preferencesByClass = null;
+    private PluginOrder $order;
     private Graph $graph;
 
     public function __construct(private readonly Project $project)
@@ -29,9 +30,8 @@ final class Analyzer
         $commit = $git->mergeBase($base);
         $detector = new ChangeDetector($this->project, $this->classes, $git);
         $changes = $detector->detect($commit);
-        $graph = $this->analyze($changes, $depth);
+        $graph = $this->analyze($changes, $depth, $detector->skipped);
         $graph->title = 'Changes since ' . substr($commit, 0, 10);
-        $graph->skipped = $detector->skipped;
         return $graph;
     }
 
@@ -52,10 +52,12 @@ final class Analyzer
         return $graph;
     }
 
-    private function analyze(array $changes, int $depth): Graph
+    private function analyze(array $changes, int $depth, array $skipped = []): Graph
     {
-        $this->wiring ??= Wiring::fromProject($this->project);
         $this->graph = $graph = new Graph();
+        $graph->skipped = $skipped;
+        $this->wiring = Wiring::fromProject($this->project, $this->disabledModules($changes));
+        $this->order = new PluginOrder($this->classes, $this->wiring);
         $frontier = [];
         foreach ($changes as $change) {
             if ($change['type'] === 'method') {
@@ -116,12 +118,33 @@ final class Analyzer
             $graph->warnings[] = "$file could not be read: $error";
         }
         $graph->warnings[] = self::LIMITS;
+        $graph->check = (new Checklist($this->project))->build($graph);
         return $graph;
+    }
+
+    /** Changed code in a disabled module is analyzed as if the module were enabled. @return list<string> */
+    private function disabledModules(array $changes): array
+    {
+        $disabled = array_diff_key($this->project->modules(), array_filter($this->project->moduleOrder()));
+        $result = [];
+        foreach ($changes as $change) {
+            $file = $change['declaration']['file'] ?? $this->classes->get($change['class'] ?? '')?->file;
+            foreach ($file ? $disabled : [] as $module => $directory) {
+                if (str_starts_with($this->project->relative($file) . '/', $this->project->relative($directory) . '/')) {
+                    $result[$module] = $module;
+                }
+            }
+        }
+        foreach ($result as $module) {
+            $this->graph->warnings[] = "$module is disabled in app/etc/config.php. The graph shows it as enabled.";
+        }
+        return array_values($result);
     }
 
     /** What is attached to a changed method: plugins, preferences, observers of its events. */
     private function wiredTo(string $id, string $class, string $method): void
     {
+        $this->graph->order($id, $class, $method, $this->order->of($class, $method));
         foreach ($this->classes->lineage($class) as $type) {
             foreach ($this->wiring->plugins[$type] ?? [] as $plugin) {
                 foreach (['before', 'around', 'after'] as $kind) {
@@ -131,7 +154,7 @@ final class Analyzer
                     $to = $this->method($plugin['type'], $kind . ucfirst($method), 1, null, 'plugin');
                     $this->graph->edge($id, $to, 'intercepted by', ['file' => $plugin['file'], 'line' => $plugin['line'],
                         'via' => $type === $class ? null : $type,
-                        'note' => "$kind plugin, {$plugin['area']}, sortOrder " . ($plugin['sortOrder'] ?? 'not set')]);
+                        'note' => "$kind plugin, {$plugin['area']}, sortOrder " . ($plugin['sortOrder'] ?? '0 (not set)')]);
                 }
             }
         }
@@ -140,6 +163,7 @@ final class Analyzer
                 $this->graph->node($preference['for'], 1, 'interface', $this->classData($preference['for']));
                 $this->graph->edge($id, $preference['for'], 'implements by DI',
                     ['file' => $preference['file'], 'line' => $preference['line'], 'note' => $preference['area']]);
+                $this->graph->conflict($this->wiring->preferenceConflict($preference['for'], $preference['area']));
             }
         }
         $this->injectedInto($id, $class, 1);
@@ -206,6 +230,7 @@ final class Analyzer
                 $to = $this->method($plugin['target'], $name, $level);
                 $this->graph->edge($id, $to, 'changes result of', ['file' => $plugin['file'], 'line' => $plugin['line'],
                     'note' => "{$m[1]} plugin, {$plugin['area']}"]);
+                $this->graph->order($to, $plugin['target'], $name, $this->order->of($plugin['target'], $name));
                 if ($this->graph->nodes[$to]['level'] === $level) {
                     $next[$to] = [$plugin['target'], $name];
                 }
@@ -259,6 +284,7 @@ final class Analyzer
                 $to = $this->method($class, $name, 1);
                 $this->graph->edge($id, $to, $relation, $data);
                 $frontier[$to] = [$class, $name];
+                $this->graph->order($to, $class, $name, $this->order->of($class, $name));
             }
         };
         if ($d['kind'] === 'plugin') {
@@ -282,6 +308,7 @@ final class Analyzer
         } elseif ($d['kind'] === 'preference') {
             $this->graph->node($d['target'], 1, 'interface', $this->classData($d['target']));
             $this->graph->edge($id, $d['target'], 'changes implementation of', $data);
+            $this->graph->conflict($this->wiring->preferenceConflict($d['target'], $d['area'] ?? 'global'));
             $this->graph->warnings[] = "Every class that receives {$d['target']} gets the new implementation; they are not listed.";
         } else {
             $link($d['class'], $d['target'], 'runs');

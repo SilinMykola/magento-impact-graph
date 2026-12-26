@@ -23,32 +23,47 @@ svg { position: absolute; inset: 0; pointer-events: none; }
 path { fill: none; stroke: var(--edge); stroke-width: 1.5; } path.possible { stroke-dasharray: 5 4; }
 .module path { opacity: .4; } .on path, .module.on path { opacity: .1; } .on path.hit, .module.on path.hit { opacity: 1; stroke: var(--changed); stroke-width: 2.2; }
 .head { position: absolute; top: 14px; color: var(--muted); font-size: 13px; }
-.node { position: absolute; width: 290px; text-align: left; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
+.node { position: absolute; text-align: left; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
   border-left: 5px solid var(--c); border-radius: 7px; padding: 7px 10px; cursor: pointer; overflow: hidden; }
 .node b, .node small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .node b { font-weight: 600; } .node small { color: var(--muted); font-size: 12px; } .node .entry { color: var(--c); }
 .node:focus-visible, .node.pick { outline: 2px solid var(--c); outline-offset: 1px; }
 .on .node { opacity: .3; } .on .node.hit { opacity: 1; }
-aside { width: 360px; overflow: auto; padding: 16px 20px; background: var(--panel); border-left: 1px solid var(--line); overflow-wrap: anywhere; }
+aside { width: clamp(250px, 27vw, 380px); flex: none; overflow: auto; padding: 16px 20px; background: var(--panel); border-left: 1px solid var(--line); overflow-wrap: anywhere; }
 aside h2 { font-size: 14px; margin: 18px 0 6px; } aside h2:first-child { margin-top: 0; }
 aside ul { margin: 0; padding-left: 18px; } aside li { margin-bottom: 6px; } code { font-size: 12px; color: var(--muted); }
+aside[hidden], #canvas[hidden], #net[hidden] { display: none; }
+button.tool, .views button { font: inherit; padding: 5px 11px; border: 1px solid var(--line); background: var(--bg); color: inherit; border-radius: 6px; cursor: pointer; }
+.views { display: inline-flex; } .views button { border-radius: 0; margin-left: -1px; } .views button:first-child { border-radius: 6px 0 0 6px; } .views button:last-child { border-radius: 0 6px 6px 0; }
+.views button[aria-pressed=true] { background: var(--text); color: var(--bg); } #panel { margin-left: auto; }
+aside a { color: var(--interface); } .copy { font: inherit; font-size: 12px; margin-left: 6px; cursor: pointer; }
+details { color: var(--muted); font-size: 12px; } summary { cursor: pointer; }
+pre { margin: 4px 0; padding: 7px 9px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; white-space: pre-wrap; }
+#net { flex: 1; min-width: 0; position: static; width: auto; height: auto; pointer-events: auto; cursor: grab; touch-action: none; }
+#net line { stroke: var(--edge); stroke-opacity: .55; stroke-width: 1.2; } #net line.possible { stroke-dasharray: 5 4; }
+#net circle { fill: var(--c); stroke: var(--bg); stroke-width: 1.5; } #net text { fill: var(--text); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: .25em; }
+#net g.dot { cursor: pointer; } #net .minor text { display: none; } #net .minor:hover text, #net .hit text { display: block; }
+#net.on .dot { opacity: .15; } #net.on .dot.hit { opacity: 1; } #net.on line { stroke-opacity: .1; } #net.on line.hit { stroke: var(--changed); stroke-opacity: 1; stroke-width: 2; } #net .pick circle { stroke: var(--text); stroke-width: 3; }
 .legend { list-style: none; padding: 0; } .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--c); margin-right: 8px; vertical-align: -1px; }
-@media (max-width: 800px) { body { height: auto; } main { flex-direction: column; } #canvas { flex: none; height: 65vh; } aside { width: auto; border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 700px) { body { height: auto; } main { flex-direction: column; } #canvas, #net { flex: none; height: 65vh; } aside { width: auto; border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
 <body>
 <header>
   <h1>{{title}}</h1><span id="counts"></span>
   <input type="search" id="search" placeholder="Find a class or method" aria-label="Find a class or method">
+  <span class="views" role="group" aria-label="View"><button id="asLayers">Steps</button><button id="asNetwork">Network</button></span>
   <span id="filters"><label><input type="checkbox" id="tests" checked> Tests</label>
   <label><input type="checkbox" id="possible" checked> Possible links</label></span>
+  <button class="tool" id="panel">Hide panel</button>
 </header>
-<main><div id="canvas"><div id="stage"></div></div><aside id="info"></aside></main>
+<main><div id="canvas"><div id="stage"></div></div><svg id="net" hidden></svg><aside id="info"></aside></main>
 <script type="application/json" id="data">{{data}}</script>
 <script>
 const G = JSON.parse(document.getElementById('data').textContent);
 const $ = id => document.getElementById(id), stage = $('stage');
-const NODE_W = 290, NODE_H = 66, GAP_X = 100, GAP_Y = 14, TOP = 46, LEFT = 24;
+let NODE_W = 290, GAP_X = 100, network = false;
+const NODE_H = 66, GAP_Y = 14, TOP = 46, LEFT = 24;
 const COLORS = { plugin: 'plugin', event: 'event', observer: 'event', interface: 'interface', test: 'test', template: 'interface', target: 'plugin', route: 'changed', xml: 'test', module: 'interface', virtual: 'interface' };
 const MODULE = G.view === 'module';
 const color = n => `var(--${n.level === 0 && !MODULE ? 'changed' : COLORS[n.kind] || 'method'})`;
@@ -62,8 +77,19 @@ function draw() {
   for (let grew = true; grew;) { grew = false; for (const e of links) if (seen.has(e.from) && !seen.has(e.to)) { seen.add(e.to); grew = true; } }
   const nodes = [...allowed.values()].filter(n => seen.has(n.id)), edges = links.filter(e => seen.has(e.from));
   view = { nodes, edges };
-  const columns = [];
+  $('canvas').hidden = network; $('net').toggleAttribute('hidden', !network);
+  const starts = nodes.filter(n => !n.level).length, last = Math.max(0, ...nodes.map(n => n.level));
+  $('counts').textContent = MODULE ? `${starts} starts, ${nodes.filter(n => n.level && n.level < last).length} boxes in the module, ${edges.length} links` : `${starts} changed, ${nodes.filter(n => n.level && n.kind !== 'test').length} affected, ${nodes.filter(n => n.kind === 'test').length} tests`;
+  network ? drawNetwork() : drawSteps();
+  pick(seen.has(picked) ? picked : null);
+}
+
+function drawSteps() {
+  const { nodes, edges } = view, columns = [];
   nodes.forEach(n => (columns[n.level] ||= []).push(n));
+  // Use a narrow window better before it has to scroll.
+  const room = ($('canvas').clientWidth - LEFT * 2) / columns.length;
+  GAP_X = Math.max(40, Math.min(100, room * .25)); NODE_W = Math.max(160, Math.min(290, room - GAP_X + GAP_X / columns.length));
   const pos = new Map();
   const near = new Map(nodes.map(n => [n.id, { left: [], right: [] }]));
   edges.forEach(e => { near.get(e.to).left.push(e.from); near.get(e.from).right.push(e.to); });
@@ -91,14 +117,12 @@ function draw() {
   columns.forEach((_, i) => stage.append(el('div', { className: 'head', textContent: heading(i, columns.length - 1), style: `left:${LEFT + i * (NODE_W + GAP_X)}px` })));
   for (const n of nodes) {
     const p = pos.get(n.id), first = edges.find(e => e.to === n.id);
-    const card = el('button', { className: 'node', title: n.id, onclick: () => pick(n.id) }, el('b', { textContent: n.label }),
+    const card = el('button', { className: 'node', title: n.id, onclick: () => pick(n.id), ondblclick: () => open(n) }, el('b', { textContent: n.label }),
       el('small', { textContent: n.context || '' }),
       el('small', { className: 'entry', textContent: n.entry[0] || (n.level ? (first && !MODULE ? first.relation + (first.certain ? '' : ', possible') : '') : MODULE ? '' : n.change || 'changed') }));
-    card.style.cssText = `left:${p.x}px;top:${p.y}px;height:${NODE_H}px;--c:${color(n)}`;
+    card.style.cssText = `left:${p.x}px;top:${p.y}px;width:${NODE_W}px;height:${NODE_H}px;--c:${color(n)}`;
     n.card = card; stage.append(card);
   }
-  $('counts').textContent = MODULE ? `${nodes.filter(n => !n.level).length} starts, ${nodes.filter(n => n.level && n.level < columns.length - 1).length} boxes in the module, ${edges.length} links` : `${nodes.filter(n => !n.level).length} changed, ${nodes.filter(n => n.level && n.kind !== 'test').length} affected, ${nodes.filter(n => n.kind === 'test').length} tests`;
-  pick(seen.has(picked) ? picked : null);
 }
 
 function heading(i, last) {
@@ -107,34 +131,108 @@ function heading(i, last) {
 }
 
 function pick(id) {
-  picked = picked === id && id !== null && stage.classList.contains('on') ? null : id;
+  picked = picked === id && id !== null && (network ? $('net') : stage).classList.contains('on') ? null : id;
   const hit = new Set(picked ? [picked] : []), lit = new Set();
   // A module is densely linked, so only the way to the box is followed to its end; what it uses is one step.
   if (picked) for (const [a, b] of [['from', 'to'], ['to', 'from']]) {
     const queue = [picked], done = new Set(queue);
     while (queue.length) { const x = queue.pop(); for (const e of view.edges) if (e[a] === x) { lit.add(e); hit.add(e[b]); if (!done.has(e[b]) && !(MODULE && a === 'from')) { done.add(e[b]); queue.push(e[b]); } } }
   }
-  stage.classList.toggle('on', !!picked);
+  stage.classList.toggle('on', !!picked); $('net').classList.toggle('on', !!picked);
   view.nodes.forEach(n => { n.card.classList.toggle('hit', hit.has(n.id)); n.card.classList.toggle('pick', n.id === picked); });
   view.edges.forEach(e => e.path.classList.toggle('hit', lit.has(e)));
   picked ? details(G.nodes.find(n => n.id === picked)) : overview();
 }
 
-const place = x => x.file ? el('code', { textContent: ` ${x.file}:${x.line}` }) : '';
+const url = x => `phpstorm://open?file=${encodeURIComponent(`${G.editorRoot}/${x.file}`)}&line=${x.line || 1}`;
+const open = x => { if (x.file && G.editorRoot) location.href = url(x); };
+const place = x => { if (!x.file) return ''; const text = `${x.file}:${x.line || 1}`; return el('code', {}, ' ', G.editorRoot ? el('a', { href: url(x), title: 'Open in PhpStorm', textContent: text }) : text); };
+const go = (id, text = id) => { const n = view.nodes.find(n => n.id === id); if (!n) return id; const a = el('a', { href: '#', title: id, textContent: text }); a.onclick = e => { e.preventDefault(); picked = null; pick(id); show(n); }; return a; };
+const show = n => network ? center(n) : n.card.scrollIntoView({ block: 'center', inline: 'center' });
 const name = id => id.replace(/^(needs|used by|event|controller|cli|xml|all|route|cron):/, '');
 const section = (title, items) => items.length ? [el('h2', { textContent: title }), el('ul', {}, ...items)] : [];
 function details(n) {
   const row = (e, other, verb) => el('li', {}, `${verb} ${other}`, el('br'), [e.note, e.via && `through ${e.via}`, !e.certain && 'possible, not certain'].filter(Boolean).join('; '), place(e));
   $('info').replaceChildren(el('h2', { textContent: name(n.id) }), el('div', {}, place(n)),
+    ...order(n), ...conflicts(G.conflicts.filter(c => [c.for, c.winner.type, ...c.others.map(o => o.type)].some(t => n.id === t || n.id.startsWith(t + '::')))),
     ...section('Entry points', n.entry.map(t => el('li', { textContent: t }))),
     ...section(MODULE ? 'Leads to' : 'Affects', view.edges.filter(e => e.from === n.id).map(e => row(e, name(e.to), e.relation))),
     ...section(MODULE ? 'Comes from' : 'Affected because', view.edges.filter(e => e.to === n.id).map(e => row(e, `(${e.relation})`, name(e.from)))),
     ...section('Calls of unknown type', (G.unresolved[n.id] || []).map(t => el('li', { textContent: t }))));
 }
+function order(n) {
+  return G.pluginOrder.filter(o => o.node === n.id).flatMap(o => [el('h2', { textContent: `Plugin order of ${o.method.split('::')[1]}()` }), ...o.variants.flatMap(v => [
+    el('div', { textContent: v.areas.join(', ') }),
+    el('ol', {}, ...(v.steps.length ? v.steps.map(s => el('li', {}, s.plugin ? `${s.kind}: ${s.plugin}` : s.kind, s.plugin ? el('code', { textContent: ` sortOrder ${s.sortOrder}, ${s.module}` }) : '')) : [el('li', { textContent: 'no plugins' })]))])]);
+}
+function conflicts(list) {
+  return section('Several preferences for the same type', list.map(c => el('li', {}, `${c.for} (${c.area})`, el('br'), `Magento uses ${c.winner.type} from ${c.winner.module}, loaded last`, place(c.winner),
+    ...c.others.flatMap(o => [el('br'), `Not used: ${o.type} from ${o.module}`, place(o)]))));
+}
+function check() {
+  const c = G.check; if (!c || !(c.entryPoints.length || c.commands.length || c.untested.length)) return [];
+  const command = t => { const b = el('button', { className: 'copy', textContent: 'Copy' });
+    b.onclick = () => { const area = el('textarea', { value: t.command }); document.body.append(area); area.select(); document.execCommand('copy'); area.remove(); b.textContent = 'Copied'; };
+    return el('li', {}, `${t.kind}: ${t.file.split('/').pop()}`, t.command ? b : '', t.command ? el('details', {}, el('summary', { textContent: 'Command' }), el('pre', { textContent: t.command })) : ''); };
+  return [el('h2', { textContent: 'What to check' }),
+    ...section('Ways into the affected code', [...new Set(c.entryPoints.map(e => e.node))].map(id => el('li', {}, ...c.entryPoints.filter(e => e.node === id).flatMap(e => [e.label, el('br')]), go(id, id.split('\\').slice(-2).join('\\'))))),
+    ...section('No test was found that reaches', c.untested.map(id => el('li', {}, go(id)))),
+    ...section('Tests to run from the Magento root', c.commands.map(command))];
+}
+
+// A small force layout. The same start positions every time, so a graph always looks the same.
+let box = { x: 0, y: 0, w: 1, h: 1 };
+const svgEl = (tag, attrs = {}) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+// Names keep their size on the screen, so zooming in makes room for them.
+const setBox = () => { $('net').setAttribute('viewBox', `${box.x} ${box.y} ${box.w} ${box.h}`); $('net').style.fontSize = `${11.5 * box.w / $('net').clientWidth}px`; };
+function center(n) { box.x = n.x - box.w / 2; box.y = n.y - box.h / 2; setBox(); }
+function drawNetwork() {
+  const { nodes, edges } = view, net = $('net'), byId = new Map(nodes.map(n => [n.id, n]));
+  nodes.forEach((n, i) => { const r = 26 * Math.sqrt(i + 1), a = i * 2.39996; n.x = r * Math.cos(a); n.y = r * Math.sin(a); n.links = 0; n.vx = n.vy = 0; });
+  const links = edges.map(e => [byId.get(e.from), byId.get(e.to)]);
+  links.forEach(([a, b]) => { a.links++; b.links++; });
+  nodes.forEach(n => n.r = 7 + Math.min(15, 2.6 * Math.sqrt(n.links)));
+  const steps = nodes.length > 400 ? 120 : 320;
+  for (let s = 0; s < steps; s++) {
+    const heat = 1 - s / steps;
+    for (let i = 0; i < nodes.length; i++) {
+      const a = nodes[i]; a.vx -= a.x * .02; a.vy -= a.y * .026;
+      for (let j = i + 1; j < nodes.length; j++) {
+        const b = nodes[j], dx = a.x - b.x || .1, dy = a.y - b.y || .1, d2 = Math.max(60, dx * dx + dy * dy), f = 1500 / d2;
+        a.vx += dx * f / 9; a.vy += dy * f / 9; b.vx -= dx * f / 9; b.vy -= dy * f / 9;
+      }
+    }
+    for (const [a, b] of links) { const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, f = (d - 85) * .06 / Math.sqrt(Math.min(a.links, b.links)); a.vx += dx / d * f; a.vy += dy / d * f; b.vx -= dx / d * f; b.vy -= dy / d * f; }
+    for (const n of nodes) { n.x += Math.max(-30, Math.min(30, n.vx)) * heat; n.y += Math.max(-30, Math.min(30, n.vy)) * heat; n.vx *= .6; n.vy *= .6; }
+  }
+  net.replaceChildren();
+  const place = () => { edges.forEach((e, i) => { const [a, b] = links[i]; for (const [k, v] of Object.entries({ x1: a.x, y1: a.y, x2: b.x, y2: b.y })) e.path.setAttribute(k, v); }); nodes.forEach(n => n.card.setAttribute('transform', `translate(${n.x},${n.y})`)); };
+  for (const e of edges) { e.path = svgEl('line', e.certain ? {} : { class: 'possible' }); net.append(e.path); }
+  // All names of a big graph would cover each other: show those with most links, the rest on hover.
+  const named = new Set([...nodes].sort((a, b) => (a.level === 0 && !MODULE ? -1 : 0) - (b.level === 0 && !MODULE ? -1 : 0) || b.links - a.links).slice(0, 45));
+  for (const n of nodes) {
+    const g = n.card = svgEl('g', { class: named.has(n) ? 'dot' : 'dot minor', style: `--c:${color(n)}`, tabindex: 0 }), title = svgEl('title'), text = svgEl('text', { y: n.r, dy: '1.1em' });
+    title.textContent = n.id; text.textContent = n.label.length > 34 ? n.label.slice(0, 33) + '…' : n.label;
+    g.append(svgEl('circle', { r: n.r }), text, title);
+    g.ondblclick = () => open(n); g.onkeydown = e => e.key === 'Enter' && pick(n.id);
+    g.onpointerdown = e => { e.stopPropagation(); g.setPointerCapture(e.pointerId); let moved = false; const k = box.w / net.clientWidth, from = [e.clientX, e.clientY, n.x, n.y];
+      g.onpointermove = m => { if (Math.hypot(m.clientX - from[0], m.clientY - from[1]) > 4) moved = true; if (moved) { n.x = from[2] + (m.clientX - from[0]) * k; n.y = from[3] + (m.clientY - from[1]) * k; place(); } };
+      g.onpointerup = () => { g.onpointermove = g.onpointerup = null; if (!moved) pick(n.id); }; };
+    net.append(g);
+  }
+  place();
+  const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y), x = Math.min(...xs) - 90, y = Math.min(...ys) - 50, w = Math.max(...xs) + 90 - x, h = Math.max(...ys) + 60 - y;
+  const scale = Math.max(w / net.clientWidth, h / net.clientHeight, .6);
+  box = { w: net.clientWidth * scale, h: net.clientHeight * scale }; box.x = x + w / 2 - box.w / 2; box.y = y + h / 2 - box.h / 2; setBox();
+}
+$('net').onwheel = e => { e.preventDefault(); const r = $('net').getBoundingClientRect(), f = Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .005), px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height; if (box.w * f < 80 || box.w * f > 30000) return; box.x += box.w * px * (1 - f); box.y += box.h * py * (1 - f); box.w *= f; box.h *= f; setBox(); };
+$('net').onpointerdown = e => { const net = $('net'), from = [e.clientX, e.clientY, box.x, box.y], k = box.w / net.clientWidth; net.setPointerCapture(e.pointerId); net.onpointermove = m => { box.x = from[2] - (m.clientX - from[0]) * k; box.y = from[3] - (m.clientY - from[1]) * k; setBox(); }; net.onpointerup = () => { net.onpointermove = net.onpointerup = null; }; };
+
 function overview() {
   const legend = MODULE ? [['changed', 'Route, cron job, command'], ['event', 'Event or observer'], ['plugin', 'Plugin or its target'], ['test', 'Layout, UI component, XML'], ['interface', 'Interface, virtual type, another module'], ['method', 'Class']] : [['changed', 'Changed code'], ['method', 'Method'], ['plugin', 'Plugin'], ['event', 'Event or observer'], ['interface', 'Interface or template'], ['test', 'Test']];
-  $('info').replaceChildren(el('h2', { textContent: 'How to read this' }),
-    el('div', { textContent: MODULE ? 'On the left is everything that makes Magento run the module. Its classes follow in the order they are reached. On the right are the modules it needs and the events it dispatches. Select a box to see its path.' : 'The change is on the left. Its effects spread to the right. Select a box to see its path. Dashed lines are possible, not certain.' }),
+  $('info').replaceChildren(...check(), ...conflicts(G.conflicts), ...section('Order of several plugins', G.pluginOrder.map(o => el('li', {}, view.nodes.some(n => n.id === o.node) && o.node !== o.method ? `${o.method.split('::')[1]}() of ` : '', go(o.node)))), el('h2', { textContent: 'How to read this' }),
+    el('div', { textContent: network ? 'Bigger dots have more links. Select a dot to see its path.' : MODULE ? 'On the left is everything that makes Magento run the module. Its classes follow in the order they are reached. On the right are the modules it needs and the events it dispatches. Select a box to see its path.' : 'The change is on the left. Its effects spread to the right. Select a box to see its path. Dashed lines are possible, not certain.' }),
+    el('div', { textContent: `${network ? 'Drag the background to move, scroll to zoom, hover to see a full name. ' : ''}${G.editorRoot ? 'Double-click to open the file in PhpStorm.' : ''}` }),
     el('ul', { className: 'legend' }, ...legend.map(([c, t]) => { const i = el('i'); i.style.cssText = `--c:var(--${c})`; return el('li', {}, i, t); })),
     ...section('Notes', G.warnings.map(t => el('li', { textContent: t }))),
     ...section(MODULE ? 'Classes without found links' : 'Changed files without symbols', G.skipped.map(t => el('li', { textContent: t }))));
@@ -142,8 +240,12 @@ function overview() {
 $('filters').hidden = MODULE;
 stage.classList.toggle('module', MODULE);
 $('tests').onchange = $('possible').onchange = draw;
-$('search').oninput = e => { const q = e.target.value.trim().toLowerCase(), n = q && view.nodes.find(n => n.id.toLowerCase().includes(q)); picked = null; pick(n ? n.id : null); n && n.card.scrollIntoView({ block: 'center', inline: 'center' }); };
-draw();
+$('search').oninput = e => { const q = e.target.value.trim().toLowerCase(), n = q && view.nodes.find(n => n.id.toLowerCase().includes(q)); picked = null; pick(n ? n.id : null); n && show(n); };
+const setView = on => { network = on; $('asLayers').setAttribute('aria-pressed', !on); $('asNetwork').setAttribute('aria-pressed', on); draw(); };
+$('asLayers').onclick = () => setView(false); $('asNetwork').onclick = () => setView(true);
+$('panel').onclick = () => { $('info').hidden = !$('info').hidden; $('panel').textContent = $('info').hidden ? 'Show panel' : 'Hide panel'; draw(); };
+let resized; window.onresize = () => { clearTimeout(resized); resized = setTimeout(draw, 150); };
+setView(false);
 </script>
 </body>
 </html>

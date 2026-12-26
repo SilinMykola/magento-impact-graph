@@ -28,7 +28,26 @@ vendor/bin/impact-graph symbol 'Magento\Catalog\Model\Product::getIdentities'
 | `--depth=N` | levels of callers to follow for a change, default 2 |
 | `--format=text\|json\|html` | the HTML page is one file and makes no network requests |
 | `--output=FILE` | write to a file |
+| `--editor=phpstorm\|none` | the HTML page has links that open PhpStorm at the right line. They contain the path of the project on your machine: use `none` for a page that you share |
+| `--editor-path=DIR` | the project folder on your machine, if you run the tool in a container |
 | `--no-index` | do not read or write the [index](#index) |
+
+## What it shows
+
+For a change, first of all **what to check**:
+
+- the ways into the affected code: controllers, cron jobs and Web API routes;
+- the tests that reach it, with the commands that run them;
+- changed methods that no test was found to reach.
+
+For a change and for a module:
+
+- **Plugin order.** If several plugins meet on a method, you see the order in which Magento runs them, for each area where it differs. It follows `sortOrder`, module load order (`app/etc/config.php`, or `<sequence>` if there is no such file), inheritance and "around" plugins.
+- **Several preferences for the same type.** Which module wins and which preferences are not used.
+
+Disabled modules are left out of the wiring.
+
+The HTML page has two views: **Steps**, from the cause to its effects, and **Network**, a map of all links. Select a box to see its details, double-click it to open the file in PhpStorm.
 
 ## Index
 
@@ -62,7 +81,7 @@ claude mcp add magento-impact -- /path/to/vendor/bin/impact-graph mcp --path=/pa
 - **Possible** links: the caller knows only a parent class or interface, and DI does not map it to the changed class.
 - **Not certain** calls have a matching method name on a receiver of unknown type. They are listed, never dropped silently.
 
-Not followed: variable method names, event names built at runtime, and the module sequence. An empty result means "nothing found", not "safe".
+Not followed: variable method names and event names built at runtime. An empty result means "nothing found", not "safe".
 
 ## Develop
 

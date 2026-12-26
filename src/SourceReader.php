@@ -15,7 +15,7 @@ use PhpParser\ParserFactory;
 final class SourceReader
 {
     /** Change it when ClassInfo or the way it is filled changes: the index is then built again. */
-    public const FORMAT = 1;
+    public const FORMAT = 2;
 
     private const MAX_DEPTH = 8;
     private const NOT_CLASSES = [
@@ -87,7 +87,8 @@ final class SourceReader
             }
             $methods[$method->name->toLowerString()] = $this->readMethod($method, $assigns);
         }
-        return new ClassInfo($this->class, $file, $node->getStartLine(), array_values($parents), $methods, $types, $assigns);
+        return new ClassInfo($this->class, $file, $node->getStartLine(), array_values($parents), $methods, $types, $assigns,
+            $this->parent, $node instanceof Node\Stmt\Interface_);
     }
 
     private function readMethod(Node\Stmt\ClassMethod $method, array &$assigns): array
@@ -142,7 +143,7 @@ final class SourceReader
                 $refs[$node->class->toString()] ??= $node->getStartLine();
             }
         }
-        return ['name' => $method->name->toString(), 'start' => $method->getStartLine(), 'end' => $method->getEndLine(),
+        return ['name' => $method->name->toString(), 'public' => $method->isPublic(), 'start' => $method->getStartLine(), 'end' => $method->getEndLine(),
             'params' => $params, 'returns' => $returns, 'vars' => array_filter(array_filter($documented) + $vars),
             'calls' => $calls, 'refs' => $refs];
     }

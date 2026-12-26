@@ -26,15 +26,20 @@ Draws a Magento 2 module, or what a change affects.
   --depth=N       levels of callers to follow (default 2)
   --format=text|json|html
   --output=FILE   write to a file instead of the terminal
+  --editor=phpstorm|none
+                  links in the HTML page that open PhpStorm (default phpstorm)
+  --editor-path=DIR
+                  the project folder on your machine, if you run this in a container
   --no-index      do not read or write the index in var/impact-graph
 
 TXT;
 
-$options = ['path' => getcwd(), 'depth' => (string)Analyzer::DEFAULT_DEPTH, 'format' => 'text', 'output' => null];
+$options = ['path' => getcwd(), 'depth' => (string)Analyzer::DEFAULT_DEPTH, 'format' => 'text', 'output' => null,
+    'editor' => 'phpstorm', 'editor-path' => null];
 $arguments = [];
 $useIndex = true;
 foreach (array_slice($argv, 1) as $argument) {
-    if (preg_match('/^--(\w+)=(.*)$/', $argument, $m) && array_key_exists($m[1], $options)) {
+    if (preg_match('/^--([\w-]+)=(.*)$/', $argument, $m) && array_key_exists($m[1], $options)) {
         $options[$m[1]] = $m[2];
     } elseif ($argument === '--no-index') {
         $useIndex = false;
@@ -49,6 +54,7 @@ $command = $arguments[0] ?? '';
 if (!in_array($command, ['module', 'diff', 'symbol', 'mcp'], true)
     || (in_array($command, ['module', 'symbol'], true) && !isset($arguments[1]))
     || !in_array($options['format'], ['text', 'json', 'html'], true)
+    || !in_array($options['editor'], ['phpstorm', 'none'], true)
 ) {
     fwrite(STDERR, $usage);
     exit(2);
@@ -67,7 +73,7 @@ try {
     };
     $result = match ($options['format']) {
         'json' => json_encode($graph->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
-        'html' => (new HtmlRenderer())->render($graph),
+        'html' => (new HtmlRenderer())->render($graph, $options['editor'] === 'none' ? null : rtrim($options['editor-path'] ?? $project->root, '/')),
         default => ($command === 'module' ? new ModuleTextRenderer() : new TextRenderer())->render($graph),
     };
     if ($options['output'] === null) {

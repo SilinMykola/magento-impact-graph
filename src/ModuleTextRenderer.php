@@ -28,6 +28,7 @@ final class ModuleTextRenderer
             }
             $sections[$node['level'] === 0 ? 'What starts it' : 'Classes'][] = implode("\n", $lines);
         }
+        $sections += Sections::of($graph);
         $sections['Classes without found links'] = array_map(static fn($c) => "- $c", $graph->skipped);
         $sections['Notes'] = array_map(static fn($w) => "- $w", $graph->warnings);
         $out = "# $graph->title\n";

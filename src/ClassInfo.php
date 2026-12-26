@@ -14,7 +14,7 @@ final class ClassInfo
     /**
      * @param list<string> $parents parent class, interfaces and traits
      * @param array<string, array> $methods lower-case name => [
-     *     'name' => string, 'start' => int, 'end' => int,
+     *     'name' => string, 'public' => bool, 'start' => int, 'end' => int,
      *     'params' => list of [class, line], for classes named in the signature
      *     'returns' => list of classes, "static" for the object itself
      *     'vars' => variable => list of expressions
@@ -30,19 +30,22 @@ final class ClassInfo
         public readonly array $parents,
         public readonly array $methods,
         public readonly array $propertyTypes,
-        public readonly array $propertyAssigns
+        public readonly array $propertyAssigns,
+        public readonly ?string $extends = null,
+        public readonly bool $interface = false
     ) {
     }
 
     public static function fromArray(array $data, string $file): self
     {
-        return new self($data[0], $file, $data[1], $data[2], $data[3], $data[4], $data[5]);
+        return new self($data[0], $file, $data[1], $data[2], $data[3], $data[4], $data[5], $data[6], $data[7]);
     }
 
     /** Without the file: where a class is does not belong to its content. */
     public function toArray(): array
     {
-        return [$this->name, $this->line, $this->parents, $this->methods, $this->propertyTypes, $this->propertyAssigns];
+        return [$this->name, $this->line, $this->parents, $this->methods, $this->propertyTypes, $this->propertyAssigns,
+            $this->extends, $this->interface];
     }
 
     public function methodAt(int $line): ?string

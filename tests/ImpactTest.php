@@ -300,6 +300,77 @@ XML,
         self::assertStringNotContainsString('<b>', $html);
     }
 
+    public function testPluginOrderFollowsLoadOrderSortOrderAndAround(): void
+    {
+        $plugin = static fn(string $name, string $body) => "namespace Acme\\Other\\Plugin; class $name { $body }";
+        $this->write('app/code/Acme/Other/Plugin/Wrap.php', "<?php\n" . $plugin('Wrap', 'public function aroundLoad($s, $p, $id) { return $p($id); } public function beforeLoad($s) {}'));
+        $this->write('app/code/Acme/Other/Plugin/Last.php', "<?php\n" . $plugin('Last', 'public function beforeLoad($s) {} public function afterLoad($s, $r) { return $r; }'));
+        $this->write('app/code/Acme/Other/etc/di.xml', '<config><type name="Acme\Demo\Model\Foo"><plugin name="last" type="Acme\Other\Plugin\Last" sortOrder="9"/>'
+            . '<plugin name="wrap" type="Acme\Other\Plugin\Wrap" sortOrder="8"/></type></config>');
+        $this->write('app/code/Acme/Other/etc/frontend/di.xml', '<config><type name="Acme\Demo\Model\Foo"><plugin name="wrap" disabled="true"/></type></config>');
+        $variants = $this->analyzer()->symbol('Acme\Demo\Model\Foo::load')->pluginOrder['Acme\Demo\Model\Foo::load']['variants'];
+        $steps = static fn(array $v) => array_map(static fn($s) => trim(substr((string)strrchr((string)$s['plugin'], '\\'), 1) . ' ' . $s['kind']), $v['steps']);
+
+        self::assertSame(['global'], $variants[0]['areas']);
+        self::assertSame(['Wrap before', 'Wrap around, until $proceed()', 'Last before', 'original method', 'Last after',
+            'Wrap around, after $proceed()', 'FooPlugin after'], $steps($variants[0]));
+        self::assertSame(['frontend'], $variants[1]['areas']);
+        self::assertSame(['Last before', 'original method', 'FooPlugin after', 'Last after'], $steps($variants[1]));
+    }
+
+    public function testLastLoadedPreferenceWinsAndDisabledModulesAreIgnored(): void
+    {
+        $this->write('app/code/Acme/Other/etc/di.xml', '<config><preference for="Acme\Demo\Api\FooInterface" type="Acme\Demo\Model\Bar"/></config>');
+        $winner = fn() => array_map(static fn($c) => $c['winner']['module'], array_values($this->analyzer()->symbol('Acme\Demo\Model\Foo::load')->conflicts));
+
+        self::assertSame(['Acme_Other'], $winner());
+        $this->write('app/code/Acme/Other/etc/module.xml', '<config><module name="Acme_Other"/></config>');
+        $this->write('app/code/Acme/Demo/etc/module.xml', '<config><module name="Acme_Demo"><sequence><module name="Acme_Other"/></sequence></module></config>');
+        self::assertSame(['Acme_Demo'], $winner());
+        $this->write('app/etc/config.php', "<?php\nreturn ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => 1]];");
+        self::assertSame(['Acme_Other'], $winner());
+        $this->write('app/etc/config.php', "<?php\nreturn ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => 0]];");
+        self::assertSame([], $winner());
+    }
+
+    public function testChangedCodeInADisabledModuleIsStillAnalyzed(): void
+    {
+        $this->write('app/etc/config.php', "<?php\nreturn ['modules' => ['Acme_Demo' => 0]];");
+        $graph = $this->analyzer()->symbol('Acme\Demo\Model\Foo::load');
+
+        $this->assertEdge($graph, 'Acme\Demo\Model\Foo::load', 'intercepted by', 'Acme\Demo\Plugin\FooPlugin::afterLoad');
+        self::assertStringContainsString('Acme_Demo is disabled', implode($graph->warnings));
+    }
+
+    public function testChecklist(): void
+    {
+        $check = $this->analyzer()->symbol('Acme\Demo\Model\Foo')->check;
+
+        self::assertSame(['Acme\Demo\Model\Foo::other'], $check['untested']);
+        self::assertContains(['label' => 'cron: acme_job', 'node' => 'Acme\Demo\Model\Consumer::viaFactory'], $check['entryPoints']);
+        self::assertSame([['kind' => 'unit', 'command' => "vendor/bin/phpunit -c dev/tests/unit/phpunit.xml.dist 'app/code/Acme/Demo/Test/Unit/FooTest.php'",
+            'file' => 'app/code/Acme/Demo/Test/Unit/FooTest.php']], $check['commands']);
+    }
+
+    public function testChecklistHasChangedTests(): void
+    {
+        $test = 'dev/tests/integration/testsuite/Acme/NewTest.php';
+        $this->write($test, "<?php\nclass NewTest { public function testIt() {} }\n");
+        $this->git('add', '.');
+
+        self::assertSame(["cd 'dev/tests/integration' && ../../../vendor/bin/phpunit -c phpunit.xml.dist 'testsuite/Acme/NewTest.php'"],
+            array_column($this->analyzer()->diff('HEAD')->check['commands'], 'command'));
+    }
+
+    public function testEditorLinksCanBeLeftOut(): void
+    {
+        $graph = $this->analyzer()->symbol('Acme\Demo\Model\Foo::load');
+
+        self::assertStringContainsString('"editorRoot":"/home/me/shop"', (new HtmlRenderer())->render($graph, '/home/me/shop'));
+        self::assertStringContainsString('"editorRoot":null', (new HtmlRenderer())->render($graph));
+        self::assertStringNotContainsString($this->root, (new HtmlRenderer())->render($graph));
+    }
+
     public function testMcpServer(): void
     {
         $server = new McpServer($this->root);

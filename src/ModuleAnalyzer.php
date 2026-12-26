@@ -40,8 +40,11 @@ final class ModuleAnalyzer
         if ($dir === null) {
             throw new \InvalidArgumentException("Module not found: $module");
         }
-        $this->wiring = Wiring::fromProject($this->project);
+        $this->wiring = Wiring::fromProject($this->project, [$module]);
         $this->graph = $graph = new Graph();
+        if (!($this->project->moduleOrder()[$module] ?? true)) {
+            $graph->warnings[] = "$module is disabled in app/etc/config.php. The graph shows it as enabled.";
+        }
         $graph->view = 'module';
         $graph->title = $module . ($folder ? " / $folder" : '');
         $this->prefix = str_replace('_', '\\', $module) . '\\';
@@ -65,6 +68,7 @@ final class ModuleAnalyzer
         }
         $this->connections();
         $this->place($folder);
+        $this->conflictsAndOrder();
         return $graph;
     }
 
@@ -408,6 +412,28 @@ final class ModuleAnalyzer
         }
         if ($alone && !$folder) {
             $graph->skipped = array_map(fn($id) => str_starts_with($id, $this->prefix) ? substr($id, strlen($this->prefix)) : $id, $alone);
+        }
+    }
+
+    /** Where the module meets other modules: plugins on the same method and preferences for the same type. */
+    private function conflictsAndOrder(): void
+    {
+        $order = new PluginOrder($this->classes, $this->wiring);
+        foreach ([...array_keys($this->own), ...array_keys($this->virtual)] as $name) {
+            foreach ($this->wiring->preferences[$name] ?? [] as $preference) {
+                $this->graph->conflict($this->wiring->preferenceConflict($preference['for'], $preference['area']));
+            }
+            foreach (array_keys($this->wiring->preferenceDeclarations[$name] ?? []) as $area) {
+                $this->graph->conflict($this->wiring->preferenceConflict($name, $area));
+            }
+            foreach ([...$this->wiring->pluginTargets[$name] ?? [], ...array_values($this->wiring->plugins[$name] ?? [])] as $plugin) {
+                foreach ($plugin['disabled'] ? [] : $this->pluginMethods($this->wiring->base($plugin['type'])) as [, $method]) {
+                    $node = $this->nodeOf[$plugin['target']] ?? "{$plugin['target']}::$method";
+                    if (isset($this->graph->nodes[$node])) {
+                        $this->graph->order($node, $plugin['target'], $method, $order->of($plugin['target'], $method));
+                    }
+                }
+            }
         }
     }
 

@@ -74,7 +74,7 @@ final class Project
                 $roots[] = dirname($registration);
             }
         }
-        $files = ["$this->root/app/etc/di.xml" => true];
+        $files = array_fill_keys(glob("$this->root/app/etc/{di.xml,*/di.xml}", GLOB_BRACE) ?: [], true);
         foreach (array_filter($roots, 'is_dir') as $dir) {
             $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
                 new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
@@ -103,6 +103,64 @@ final class Project
             }
         }
         return $this->modules;
+    }
+
+    /**
+     * Modules in the order in which Magento loads them. Later modules win.
+     *
+     * @return array<string, bool> Vendor_Module => is it enabled
+     */
+    public function moduleOrder(): array
+    {
+        $config = "$this->root/app/etc/config.php";
+        $order = is_file($config) ? $this->modulesInConfig((string)file_get_contents($config)) : [];
+        if (array_diff_key($this->modules(), $order)) {
+            // A module that setup:upgrade has not seen yet, or a checkout without an installation.
+            $order += array_fill_keys((new ModuleSequence())->sort($this->sequences()), true);
+        }
+        return $order;
+    }
+
+    /** @return array<string, list<string>> Vendor_Module => modules that must be loaded before it */
+    private function sequences(): array
+    {
+        $result = [];
+        foreach ($this->modules() as $module => $directory) {
+            $xml = new \DOMDocument();
+            $names = [];
+            if (@$xml->load("$directory/etc/module.xml", LIBXML_NONET)) {
+                foreach ((new \DOMXPath($xml))->query('/config/module/sequence/module/@name') as $name) {
+                    $names[] = $name->nodeValue;
+                }
+            }
+            $result[$module] = $names;
+        }
+        return $result;
+    }
+
+    /** Reads config.php without running it. @return array<string, bool> */
+    private function modulesInConfig(string $code): array
+    {
+        try {
+            $ast = (new \PhpParser\ParserFactory())->createForNewestSupportedVersion()->parse($code) ?? [];
+        } catch (\PhpParser\Error) {
+            return [];
+        }
+        $result = [];
+        foreach ((new \PhpParser\NodeFinder())->findInstanceOf($ast, \PhpParser\Node\ArrayItem::class) as $item) {
+            if (!$item->key instanceof \PhpParser\Node\Scalar\String_ || $item->key->value !== 'modules'
+                || !$item->value instanceof \PhpParser\Node\Expr\Array_
+            ) {
+                continue;
+            }
+            foreach ($item->value->items as $module) {
+                if ($module?->key instanceof \PhpParser\Node\Scalar\String_ && $module->value instanceof \PhpParser\Node\Scalar\Int_) {
+                    $result[$module->key->value] = $module->value->value === 1;
+                }
+            }
+            break;
+        }
+        return $result;
     }
 
     public function relative(string $file): string

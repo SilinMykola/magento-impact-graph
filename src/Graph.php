@@ -16,6 +16,12 @@ final class Graph
     public array $skipped = [];
     /** @var array<string, list<string>> call sites whose receiver type is unknown */
     public array $unresolved = [];
+    /** @var array<string, array{node: string, method: string, variants: list<array>}> */
+    public array $pluginOrder = [];
+    /** @var array<string, array> see Wiring::preferenceConflict() */
+    public array $conflicts = [];
+    /** @var array|null see Checklist::build() */
+    public ?array $check = null;
     public string $title = '';
     /** "impact" or "module" */
     public string $view = 'impact';
@@ -37,6 +43,21 @@ final class Graph
             + ['file' => null, 'line' => null, 'via' => null, 'certain' => true, 'note' => null];
     }
 
+    /** @param list<array> $variants see PluginOrder::of() */
+    public function order(string $node, string $class, string $method, array $variants): void
+    {
+        if ($variants) {
+            $this->pluginOrder["$class::$method"] = ['node' => $node, 'method' => "$class::$method", 'variants' => $variants];
+        }
+    }
+
+    public function conflict(?array $conflict): void
+    {
+        if ($conflict) {
+            $this->conflicts["{$conflict['for']} {$conflict['area']}"] = $conflict;
+        }
+    }
+
     public function toArray(): array
     {
         return [
@@ -44,6 +65,9 @@ final class Graph
             'view' => $this->view,
             'nodes' => array_values($this->nodes),
             'edges' => array_values($this->edges),
+            'check' => $this->check,
+            'pluginOrder' => array_values($this->pluginOrder),
+            'conflicts' => array_values($this->conflicts),
             'unresolved' => $this->unresolved ?: new \stdClass(),
             'skipped' => $this->skipped,
             'warnings' => $this->warnings,

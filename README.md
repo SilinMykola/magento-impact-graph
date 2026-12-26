@@ -5,7 +5,7 @@ Draws two graphs of Magento 2 and Mage-OS code:
 - **a module**: what makes Magento run it (events, plugins, routes, cron, controllers, layout), how its classes work together, and which modules it needs;
 - **a change** (branch or pull request): what it affects, such as callers, plugins, DI preferences, observers, cron jobs, Web API routes and tests.
 
-There is no index to build or keep fresh, and no project code is executed.
+What was read from PHP files is kept in `var/impact-graph` of the Magento project, so the first run is the slowest. The index checks every file by its content, is never out of date, and can be deleted at any time. No project code is executed.
 
 ## Use
 
@@ -45,11 +45,11 @@ claude mcp add magento-impact -- /path/to/vendor/bin/impact-graph mcp --path=/pa
 
 ## How far to trust it
 
-- **Certain** links are proven by declared types, inheritance and `di.xml`.
+- **Certain** links are proven by declared types, inheritance and `di.xml`, virtual types and arguments included.
 - **Possible** links: the caller knows only a parent class or interface, and DI does not map it to the changed class.
 - **Not certain** calls have a matching method name on a receiver of unknown type. They are listed, never dropped silently.
 
-Not followed: virtual types, variable method names, event names built at runtime, and the module sequence. An empty result means "nothing found", not "safe".
+Not followed: variable method names, event names built at runtime, and the module sequence. An empty result means "nothing found", not "safe".
 
 ## Develop
 

@@ -50,15 +50,15 @@ final class ChangeDetector
         $exists = [];
         foreach ($new as $class) {
             foreach ($class->methods as $method) {
-                $exists["$class->name::" . $method->name->toLowerString()] = true;
+                $exists["$class->name::" . strtolower($method['name'])] = true;
             }
         }
         foreach ($change['hunks'] as [$oldStart, $oldCount, $newStart, $newCount]) {
             foreach ([[$new, $newStart, $newCount], [$old, $oldStart, $oldCount]] as [$classes, $start, $count]) {
                 foreach ($classes as $class) {
                     foreach ($class->methods as $method) {
-                        if ($count && $method->getStartLine() < $start + $count && $method->getEndLine() >= $start) {
-                            $name = $method->name->toString();
+                        if ($count && $method['start'] < $start + $count && $method['end'] >= $start) {
+                            $name = $method['name'];
                             $deleted = !isset($exists["$class->name::" . strtolower($name)]);
                             $found["$class->name::$name"] = ['type' => 'method', 'class' => $class->name, 'method' => $name,
                                 'change' => $deleted ? 'removed' : 'changed'];

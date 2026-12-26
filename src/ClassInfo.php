@@ -3,36 +3,53 @@ declare(strict_types=1);
 
 namespace ImpactGraph;
 
-use PhpParser\Node;
-
+/**
+ * The facts about one class that the graphs need. Plain data, so that it can be kept in the index.
+ *
+ * An expression is a small array: ['type', class], ['var', name], ['property', expression, name], ['call', expression, method],
+ * ['any', expressions] or ['element', expression]. Null means that its type cannot be known.
+ */
 final class ClassInfo
 {
-    /** @var array<string, Node\Stmt\ClassMethod> lower-case name => node */
-    public array $methods = [];
-    /** @var array<string, list<string>> property => declared types */
-    public array $propertyTypes = [];
-    /** @var array<string, list<array{Node\Expr, string}>> property => [assigned expression, method] */
-    public array $propertyAssigns = [];
-
     /**
      * @param list<string> $parents parent class, interfaces and traits
-     * @param \Closure(string): list<string> $docTypes resolves a doc type string against the file's imports
+     * @param array<string, array> $methods lower-case name => [
+     *     'name' => string, 'start' => int, 'end' => int,
+     *     'params' => list of [class, line], for classes named in the signature
+     *     'returns' => list of classes, "static" for the object itself
+     *     'vars' => variable => list of expressions
+     *     'calls' => list of [method, receiver expression, line, first argument if it is a string]
+     *     'refs' => class => first line]
+     * @param array<string, list<string>> $propertyTypes property => declared types
+     * @param array<string, list<array>> $propertyAssigns property => [assigned expression, method]
      */
     public function __construct(
         public readonly string $name,
         public readonly string $file,
         public readonly int $line,
         public readonly array $parents,
-        public readonly ?string $extends,
-        public readonly \Closure $docTypes
+        public readonly array $methods,
+        public readonly array $propertyTypes,
+        public readonly array $propertyAssigns
     ) {
+    }
+
+    public static function fromArray(array $data, string $file): self
+    {
+        return new self($data[0], $file, $data[1], $data[2], $data[3], $data[4], $data[5]);
+    }
+
+    /** Without the file: where a class is does not belong to its content. */
+    public function toArray(): array
+    {
+        return [$this->name, $this->line, $this->parents, $this->methods, $this->propertyTypes, $this->propertyAssigns];
     }
 
     public function methodAt(int $line): ?string
     {
         foreach ($this->methods as $method) {
-            if ($line >= $method->getStartLine() && $line <= $method->getEndLine()) {
-                return $method->name->toString();
+            if ($line >= $method['start'] && $line <= $method['end']) {
+                return $method['name'];
             }
         }
         return null;

@@ -3,10 +3,6 @@ declare(strict_types=1);
 
 namespace ImpactGraph;
 
-use PhpParser\Node;
-use PhpParser\Node\Expr;
-use PhpParser\NodeFinder;
-
 /** Draws one module: what starts it, how its classes work together and which modules it needs. */
 final class ModuleAnalyzer
 {
@@ -21,7 +17,9 @@ final class ModuleAnalyzer
     private string $prefix;
     /** @var array<string, ClassInfo> */
     private array $own = [];
-    /** @var array<string, string> class => node */
+    /** @var array<string, array> virtual types declared in the module */
+    private array $virtual = [];
+    /** @var array<string, string> class or virtual type => node */
     private array $nodeOf = [];
     /** Draw by folder, and starts by kind */
     private bool $grouped = false;
@@ -47,7 +45,7 @@ final class ModuleAnalyzer
         $graph->view = 'module';
         $graph->title = $module . ($folder ? " / $folder" : '');
         $this->prefix = str_replace('_', '\\', $module) . '\\';
-        $this->own = $this->nodeOf = [];
+        $this->own = $this->nodeOf = $this->virtual = $this->needs = [];
         foreach ($this->project->files() as $file) {
             if (str_ends_with($file, '.php') && str_starts_with($file, "$dir/") && !Project::isTest(substr($file, strlen($dir)))) {
                 foreach ($this->classes->inFile(realpath($file) ?: $file) as $class) {
@@ -60,6 +58,7 @@ final class ModuleAnalyzer
         }
         $this->group($folder);
         $this->starts($dir);
+        $this->virtualTypes($dir);
         $this->usedByOthers();
         foreach ($this->groupedStarts as $id => $members) {
             $graph->nodes[$id]['context'] = count($members) . ' in total';
@@ -157,23 +156,19 @@ final class ModuleAnalyzer
                 $this->start("{$e['kind']}:{$e['label']}", 'route', $e['label'], $e['kind'] === 'cron' ? 'cron job' : 'Web API', $name, 'runs', $e);
             }
         }
-        // Layout, UI components, queues, indexers and DI arguments all name classes in the same way: as text.
+        // Layout, UI components, queues and indexers all name classes in the same way: as text.
         $quoted = '/(?<![\w\\\\])\\\\?(' . preg_quote($this->prefix, '/') . '[\w\\\\]+)/';
         foreach ($this->project->files() as $file) {
             $kind = basename($file, '.xml');
             $relative = $this->project->relative($file);
-            if (!str_ends_with($file, '.xml') || in_array($kind, ['events', 'crontab', 'webapi', ...self::XML_KINDS], true) || Project::isTest($relative)) {
+            if (!str_ends_with($file, '.xml') || in_array($kind, ['di', 'events', 'crontab', 'webapi', ...self::XML_KINDS], true) || Project::isTest($relative)) {
                 continue;
             }
             $code = (string)file_get_contents($file);
             if (!str_contains($code, $this->prefix)) {
                 continue;
             }
-            if ($kind === 'di') {
-                $this->diArguments($code, $relative);
-                continue;
-            }
-            $code = preg_replace_callback('/<!--.*?-->/s', static fn($m) => preg_replace('/[^\n]/', ' ', $m[0]), $code);
+            $code = self::withoutComments($code);
             preg_match_all($quoted, $code, $found, PREG_OFFSET_CAPTURE);
             $owner = str_starts_with($file, "$dir/") ? null : $this->moduleOfFile($file);
             foreach ($found[1] as [$name, $offset]) {
@@ -204,35 +199,86 @@ final class ModuleAnalyzer
         }
     }
 
-    private function diArguments(string $xml, string $file): void
+    /** Virtual types declared in the module are drawn like its classes: they are often the heart of a payment or import module. */
+    private function virtualTypes(string $dir): void
     {
-        $document = new \DOMDocument();
-        if (!@$document->loadXML($xml, LIBXML_NONET)) {
+        $declared = array_filter($this->wiring->virtualTypes, fn($v) => str_starts_with("{$this->project->root}/{$v['file']}", "$dir/"));
+        foreach ($declared as $name => $virtual) {
+            if (isset($this->own[$name])) {
+                continue;
+            }
+            $this->virtual[$name] = $virtual;
+            $this->nodeOf[$name] = $this->grouped ? 'virtual types' : $name;
+            $this->graph->node($this->nodeOf[$name], -1, 'virtual', $this->grouped
+                ? ['label' => 'Virtual types', 'context' => count($declared) . ' in di.xml']
+                : ['label' => $this->short($name), 'context' => 'virtual type of ' . $this->short($this->wiring->base($name)),
+                    'file' => $virtual['file'], 'line' => $virtual['line']]);
+        }
+        foreach ($this->virtual as $name => $virtual) {
+            $this->reach($name, $virtual['type'], 'is a configured', $virtual);
+            foreach ($this->wiring->preferences[$name] ?? [] as $preference) {
+                $this->start($preference['for'], 'interface', $this->short($preference['for']), $this->folder($preference['for']),
+                    $name, 'replaced by DI with', $preference, $preference['area']);
+            }
+        }
+        foreach ($this->wiring->arguments as $receiver => $arguments) {
+            foreach ($arguments as $argument) {
+                $value = $argument['value'];
+                $note = "argument {$argument['path']} in di.xml";
+                if (isset($this->nodeOf[$receiver])) {
+                    // Arguments of the module's own types: only names of classes and virtual types matter here.
+                    if (isset($this->nodeOf[$value]) || str_contains($value, '\\') || isset($this->wiring->virtualTypes[$value])) {
+                        $this->reach($receiver, $value, 'receives', $argument, $note);
+                    }
+                } elseif (isset($this->nodeOf[$value])) {
+                    $this->start($receiver, 'interface', $this->short($receiver),
+                        isset($this->wiring->virtualTypes[$receiver]) ? 'virtual type' : $this->folder($receiver),
+                        $value, 'receives', $argument, $note);
+                }
+            }
+        }
+        foreach ($this->wiring->virtualTypes as $name => $virtual) {
+            if (!isset($this->nodeOf[$name]) && isset($this->nodeOf[$virtual['type']])) {
+                $this->start($name, 'interface', $this->short($name), 'virtual type', $virtual['type'], 'is a configured', $virtual);
+            }
+        }
+        // Other files name virtual types as plain text, for example <model> in config.xml.
+        $plain = array_filter(array_keys($this->virtual), static fn($n) => !str_contains($n, '\\'));
+        if (!$plain) {
             return;
         }
-        $xpath = new \DOMXPath($document);
-        foreach ($xpath->query('/config/type[arguments] | /config/virtualType') as $type) {
-            $receiver = ltrim($type->getAttribute('name'), '\\');
-            $names = [];
-            foreach ($xpath->query('.//arguments//*[not(*)]', $type) as $value) {
-                $names[] = [ltrim(trim($value->textContent), '\\'), $value->getLineNo()];
+        $pattern = '/(?<![\w\\\\])(' . implode('|', array_map(static fn($n) => preg_quote($n, '/'), $plain)) . ')(?![\w\\\\])/';
+        foreach ($this->project->files() as $file) {
+            if (!str_starts_with($file, "$dir/") || !str_ends_with($file, '.xml') || basename($file) === 'di.xml') {
+                continue;
             }
-            if ($type->hasAttribute('type')) {
-                $names[] = [ltrim($type->getAttribute('type'), '\\'), $type->getLineNo()];
-            }
-            foreach ($names as [$name, $line]) {
-                $name = preg_replace('/\\\\(Proxy|Interceptor)$/', '', $name);
-                if (!isset($this->own[$name]) || $name === $receiver) {
-                    continue;
-                }
-                $place = ['file' => $file, 'line' => $line];
-                if (isset($this->own[$receiver])) {
-                    $this->link($receiver, $name, 'uses', $place, 'argument in di.xml');
-                } else {
-                    $this->start($receiver, 'interface', $this->short($receiver), $this->folder($receiver) ?: 'virtual type', $name, 'receives in di.xml', $place);
-                }
+            $code = self::withoutComments((string)file_get_contents($file));
+            preg_match_all($pattern, $code, $found, PREG_OFFSET_CAPTURE);
+            foreach ($found[1] as [$name, $offset]) {
+                $relative = $this->project->relative($file);
+                $this->start("xml:$relative", 'xml', basename($file), 'XML', $name, 'uses',
+                    ['file' => $relative, 'line' => substr_count($code, "\n", 0, $offset) + 1]);
             }
         }
+    }
+
+    /** A link from one of the module's types to any other type. */
+    private function reach(string $from, string $to, string $relation, array $place, ?string $note = null): void
+    {
+        if (isset($this->nodeOf[$to])) {
+            $this->link($from, $to, $relation, $place, $note);
+            return;
+        }
+        $module = $this->moduleOf($this->wiring->base($to));
+        if (isset($this->project->modules()[$module])) {
+            $this->need($from, $module, $this->short($to), ['file' => $place['file'], 'line' => $place['line']]);
+        }
+    }
+
+    private function need(string $from, string $module, string $name, array $place): void
+    {
+        $this->graph->node("needs:$module", -2, 'module', ['label' => $module, 'context' => 'needed module', 'module' => $module]);
+        $this->needs[$this->nodeOf[$from]]["needs:$module"][$name] ??= $place;
     }
 
     private function usedByOthers(): void
@@ -274,22 +320,20 @@ final class ModuleAnalyzer
                 }
                 $module = $this->moduleOf($used);
                 if (isset($this->project->modules()[$module])) {
-                    $this->graph->node("needs:$module", -2, 'module', ['label' => $module, 'context' => 'needed module', 'module' => $module]);
-                    $this->needs[$this->nodeOf[$name]]["needs:$module"][$this->short($used)] ??= $place;
+                    $this->need($name, $module, $this->short($used), $place);
                 } else {
                     $framework[$module] = true;
                 }
             }
             foreach ($class->methods as $method) {
-                foreach ((new NodeFinder())->findInstanceOf($method->stmts ?? [], Expr\MethodCall::class) as $call) {
-                    $arg = ($call->args[0] ?? null) instanceof Node\Arg ? $call->args[0]->value : null;
-                    if ($call->name instanceof Node\Identifier && $call->name->toString() === 'dispatch' && $arg instanceof Node\Scalar\String_) {
-                        $event = strtolower($arg->value);
+                foreach ($method['calls'] as [$call, , $line, $argument]) {
+                    if ($call === 'dispatch' && $argument !== null) {
+                        $event = strtolower($argument);
                         $id = "event:$event";
                         $listeners = array_unique(array_map(fn($o) => $this->moduleOf($o['type']), $this->wiring->observers[$event] ?? []));
                         $this->graph->node($id, -2, 'event', ['label' => $event, 'context' => 'event',
                             'entry' => [$listeners ? 'observed by ' . implode(', ', $listeners) : 'no observers']]);
-                        $this->graph->edge($this->nodeOf[$name], $id, 'dispatches', ['file' => $file, 'line' => $call->getStartLine()]);
+                        $this->graph->edge($this->nodeOf[$name], $id, 'dispatches', ['file' => $file, 'line' => $line]);
                     }
                 }
             }
@@ -363,7 +407,7 @@ final class ModuleAnalyzer
             }
         }
         if ($alone && !$folder) {
-            $graph->skipped = array_map(fn($id) => substr($id, strlen($this->prefix)), $alone);
+            $graph->skipped = array_map(fn($id) => str_starts_with($id, $this->prefix) ? substr($id, strlen($this->prefix)) : $id, $alone);
         }
     }
 
@@ -386,20 +430,10 @@ final class ModuleAnalyzer
     {
         $found = array_fill_keys($class->parents, $class->line);
         foreach ($class->methods as $method) {
-            if ($method->name->toLowerString() === '__construct') {
-                foreach ($method->params as $param) {
-                    foreach (ClassRepository::nativeTypes($param->type) as $type) {
-                        $found[$type] ??= $param->getStartLine();
-                    }
-                }
+            foreach ($method['name'] === '__construct' ? $method['params'] : [] as [$type, $line]) {
+                $found[$type] ??= $line;
             }
-            $nodes = (new NodeFinder())->find($method->stmts ?? [], static fn(Node $n) =>
-                ($n instanceof Expr\New_ || $n instanceof Expr\StaticCall || $n instanceof Expr\ClassConstFetch) && $n->class instanceof Node\Name);
-            foreach ($nodes as $node) {
-                if (!$node->class->isSpecialClassName()) {
-                    $found[$node->class->toString()] ??= $node->getStartLine();
-                }
-            }
+            $found += $method['refs'];
         }
         $result = [];
         foreach ($found as $name => $line) {
@@ -446,7 +480,7 @@ final class ModuleAnalyzer
         $methods = [];
         foreach ($this->classes->lineage($class) as $name) {
             foreach ($this->classes->get($name)?->methods ?? [] as $method) {
-                if (preg_match('/^(before|around|after)(.+)$/', $method->name->toString(), $m)) {
+                if (preg_match('/^(before|around|after)(.+)$/', $method['name'], $m)) {
                     $methods[$m[0]] = [$m[1], lcfirst($m[2])];
                 }
             }
@@ -479,6 +513,12 @@ final class ModuleAnalyzer
     {
         $parts = explode('\\', $class);
         return count($parts) > 2 ? "$parts[0]_$parts[1]" : $parts[0];
+    }
+
+    /** Blanks comments but keeps the line numbers. */
+    private static function withoutComments(string $xml): string
+    {
+        return (string)preg_replace_callback('/<!--.*?-->/s', static fn($m) => preg_replace('/[^\n]/', ' ', $m[0]), $xml);
     }
 
     private function moduleOfFile(string $file): ?string

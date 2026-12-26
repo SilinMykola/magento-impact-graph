@@ -213,6 +213,51 @@ XML,
         $module($this->root, 'Nope');
     }
 
+    public function testVirtualTypesAndArguments(): void
+    {
+        $this->virtualTypes();
+        $foo = 'Acme\Demo\Model\Foo';
+        $graph = $this->analyzer()->symbol("$foo::load", 1);
+        // Acme\Other\Model\Uses asks for the interface, DI maps that to Bar, but di.xml gives this class a virtual type of Foo.
+        self::assertTrue($graph->edges["$foo::load|Acme\Other\Model\Uses::go|called by"]['certain']);
+        self::assertFalse($graph->edges["$foo::load|Acme\Demo\Model\Consumer::viaInterface|called by"]['certain']);
+        $this->assertEdge($graph, "$foo::load", 'base of virtual type', 'acmeFoo');
+        $this->assertEdge($graph, 'acmeFoo', 'passed by di.xml to', 'Acme\Other\Model\Uses');
+
+        $module = (new ModuleAnalyzer(new Project($this->root)))->module('Acme_Demo');
+        $this->assertEdge($module, 'xml:app/code/Acme/Demo/etc/config.xml', 'uses', 'acmeFoo');
+        $this->assertEdge($module, 'acmeFoo', 'is a configured', $foo);
+        $this->assertEdge($module, 'acmeFoo', 'receives', 'Acme\Demo\Block\Info');
+        $this->assertEdge($module, 'Acme\Other\Model\Uses', 'receives', 'acmeFoo');
+        self::assertArrayNotHasKey('some text', $module->nodes);
+    }
+
+    public function testDiffFindsChangedArguments(): void
+    {
+        $this->virtualTypes();
+        $this->commit();
+        $this->replace('etc/di.xml', '>some text<', '>other text<');
+        $graph = $this->analyzer()->diff('HEAD');
+
+        self::assertSame(['app/code/Acme/Demo/etc/di.xml argument options/label of acmeFoo'], $this->changed($graph));
+        $this->assertEdge($graph, 'acmeFoo', 'passed by di.xml to', 'Acme\Other\Model\Uses');
+    }
+
+    public function testIndexGivesTheSameResultAndFollowsEdits(): void
+    {
+        mkdir("$this->root/var");
+        $load = fn(): string => json_encode($this->analyzer()->symbol('Acme\Demo\Model\Foo::load')->toArray());
+        $first = $load();
+        self::assertFileExists("$this->root/var/impact-graph/index");
+        self::assertSame($first, $load());
+
+        $this->replace('Model/Consumer.php', 'return $this->foo->load(1);', 'return 1;');
+        self::assertStringNotContainsString('viaInterface', $load());
+
+        file_put_contents("$this->root/var/impact-graph/index", 'broken');
+        self::assertStringContainsString('viaFactory', $load());
+    }
+
     public function testProjectReachedThroughASymlink(): void
     {
         symlink($this->root, "$this->root-link");
@@ -268,6 +313,25 @@ XML,
 
         self::assertStringContainsString('unknown type', $text);
         self::assertStringContainsString('after plugin, global, sortOrder 7', $text);
+    }
+
+    private function virtualTypes(): void
+    {
+        $di = (string)file_get_contents("$this->root/app/code/Acme/Demo/etc/di.xml");
+        $this->write('app/code/Acme/Demo/etc/di.xml', strtr($di, ['type="Acme\Demo\Model\Foo"' => 'type="Acme\Demo\Model\Bar"', '</config>' => <<<'XML'
+    <virtualType name="acmeFoo" type="Acme\Demo\Model\Foo">
+        <arguments>
+            <argument name="options" xsi:type="array" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                <item name="block" xsi:type="string">Acme\Demo\Block\Info</item>
+                <item name="label" xsi:type="string">some text</item>
+            </argument>
+        </arguments>
+    </virtualType>
+</config>
+XML]));
+        $this->write('app/code/Acme/Demo/etc/config.xml', '<config><default><payment><acme><model>acmeFoo</model></acme></payment></default></config>');
+        $this->write('app/code/Acme/Other/etc/di.xml', '<config><type name="Acme\Other\Model\Uses"><arguments><argument name="foo">acmeFoo</argument></arguments></type></config>');
+        $this->write('app/code/Acme/Other/Model/Uses.php', "<?php\nnamespace Acme\Other\Model; class Uses { public function __construct(private \Acme\Demo\Api\FooInterface \$foo) {} public function go() { return \$this->foo->load(1); } }");
     }
 
     private function analyzer(): Analyzer

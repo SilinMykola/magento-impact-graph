@@ -3,20 +3,19 @@ declare(strict_types=1);
 
 namespace ImpactGraph;
 
-use PhpParser\Node;
-use PhpParser\NodeFinder;
-
 /** Follows a change outwards, level by level. */
 final class Analyzer
 {
     public const DEFAULT_DEPTH = 2;
     /** Callers shown per method. More than this is reported, not hidden. */
     private const CALLER_LIMIT = 25;
-    private const LIMITS = 'Static analysis: virtual types, variable method names, event names built at runtime '
+    private const LIMITS = 'Static analysis: variable method names, event names built at runtime '
         . 'and the module sequence are not followed.';
 
     private readonly ClassRepository $classes;
     private ?Wiring $wiring = null;
+    /** @var array<string, list<array>>|null */
+    private ?array $preferencesByClass = null;
     private Graph $graph;
 
     public function __construct(private readonly Project $project)
@@ -40,7 +39,7 @@ final class Analyzer
     {
         [$class, $method] = explode('::', ltrim($symbol, '\\')) + [1 => null];
         $info = $this->classes->get($class) ?? throw new \InvalidArgumentException("Class not found: $class");
-        $methods = array_map(static fn($m) => $m->name->toString(), $info->methods);
+        $methods = array_map(static fn($m) => $m['name'], $info->methods);
         if ($method !== null) {
             $method = rtrim($method, '()');
             $methods = [$methods[strtolower($method)]
@@ -136,21 +135,19 @@ final class Analyzer
                 }
             }
         }
-        foreach ($this->wiring->preferences[$class] ?? [] as $preference) {
+        foreach ($this->preferencesTo($class) as $preference) {
             if ($this->classes->declaring($preference['for'], $method)) {
                 $this->graph->node($preference['for'], 1, 'interface', $this->classData($preference['for']));
                 $this->graph->edge($id, $preference['for'], 'implements by DI',
                     ['file' => $preference['file'], 'line' => $preference['line'], 'note' => $preference['area']]);
             }
         }
-        $node = $this->classes->get($class)?->methods[strtolower($method)] ?? null;
-        $calls = (new NodeFinder())->findInstanceOf($node?->stmts ?? [], Node\Expr\MethodCall::class);
-        foreach ($calls as $call) {
-            $arg = ($call->args[0] ?? null) instanceof Node\Arg ? $call->args[0]->value : null;
-            if (!$call->name instanceof Node\Identifier || $call->name->toString() !== 'dispatch' || !$arg instanceof Node\Scalar\String_) {
+        $this->injectedInto($id, $class, 1);
+        foreach ($this->classes->get($class)?->methods[strtolower($method)]['calls'] ?? [] as [$name, , , $argument]) {
+            if ($name !== 'dispatch' || $argument === null) {
                 continue;
             }
-            $event = strtolower($arg->value);
+            $event = strtolower($argument);
             $this->graph->node("event:$event", 1, 'event', ['label' => $event, 'context' => 'event']);
             $this->graph->edge($id, "event:$event", 'dispatches');
             foreach ($this->wiring->observers[$event] ?? [] as $observer) {
@@ -163,6 +160,39 @@ final class Analyzer
         }
     }
 
+    /** Who receives a class or a virtual type through di.xml, also as part of another virtual type. */
+    private function injectedInto(string $id, string $type, int $level, array $seen = []): void
+    {
+        if (isset($seen[$type])) {
+            return;
+        }
+        $seen[$type] = true;
+        foreach ($this->wiring->virtualTypes as $name => $virtual) {
+            if ($virtual['type'] === $type) {
+                $this->diType($name, $level);
+                $this->graph->edge($id, $name, 'base of virtual type', ['file' => $virtual['file'], 'line' => $virtual['line'], 'note' => $virtual['area']]);
+                $this->injectedInto($name, $name, $level + 1, $seen);
+            }
+        }
+        foreach ($this->wiring->argumentsWith[$type] ?? [] as $argument) {
+            $receiver = $argument['receiver'];
+            $this->diType($receiver, $level);
+            $this->graph->edge($id, $receiver, 'passed by di.xml to',
+                ['file' => $argument['file'], 'line' => $argument['line'], 'note' => "argument {$argument['path']}, {$argument['area']}"]);
+            if (isset($this->wiring->virtualTypes[$receiver])) {
+                $this->injectedInto($receiver, $receiver, $level + 1, $seen);
+            }
+        }
+    }
+
+    private function diType(string $type, int $level): void
+    {
+        $virtual = $this->wiring->virtualTypes[$type] ?? null;
+        $this->graph->node($type, $level, 'interface', $virtual
+            ? ['label' => $type, 'context' => 'virtual type of ' . $this->wiring->base($type), 'file' => $virtual['file'], 'line' => $virtual['line']]
+            : $this->classData($type));
+    }
+
     /** Where Magento, not PHP code, runs an affected method: plugin targets and events. */
     private function spreadsTo(string $id, string $class, string $method, int $level, array &$next): void
     {
@@ -172,7 +202,7 @@ final class Analyzer
                 if ($plugin['disabled'] || !$target) {
                     continue;
                 }
-                $name = $target->methods[strtolower($m[2])]->name->toString();
+                $name = $target->methods[strtolower($m[2])]['name'];
                 $to = $this->method($plugin['target'], $name, $level);
                 $this->graph->edge($id, $to, 'changes result of', ['file' => $plugin['file'], 'line' => $plugin['line'],
                     'note' => "{$m[1]} plugin, {$plugin['area']}"]);
@@ -225,7 +255,7 @@ final class Analyzer
         $data = ['file' => $d['file'], 'line' => $d['line']];
         $link = function (string $class, string $method, string $relation) use ($id, $data, &$frontier): void {
             if ($info = $this->classes->declaring($class, $method)) {
-                $name = $info->methods[strtolower($method)]->name->toString();
+                $name = $info->methods[strtolower($method)]['name'];
                 $to = $this->method($class, $name, 1);
                 $this->graph->edge($id, $to, $relation, $data);
                 $frontier[$to] = [$class, $name];
@@ -234,7 +264,7 @@ final class Analyzer
         if ($d['kind'] === 'plugin') {
             foreach ($this->classes->lineage($d['class']) as $class) {
                 foreach ($this->classes->get($class)?->methods ?? [] as $method) {
-                    if (preg_match('/^(before|around|after)(.+)$/', $method->name->toString(), $m)) {
+                    if (preg_match('/^(before|around|after)(.+)$/', $method['name'], $m)) {
                         $link($d['target'], $m[2], 'changes result of');
                     }
                 }
@@ -243,6 +273,12 @@ final class Analyzer
             $this->graph->node("event:{$d['target']}", 1, 'event', ['label' => $d['target'], 'context' => 'event']);
             $this->graph->edge($id, "event:{$d['target']}", 'runs on', $data);
             $this->dispatchers($d['target'], 2);
+        } elseif ($d['kind'] === 'argument' || $d['kind'] === 'virtual type') {
+            $this->diType($d['target'], 1);
+            $this->graph->edge($id, $d['target'], $d['kind'] === 'argument' ? 'changes arguments of' : 'declares', $data);
+            if (isset($this->wiring->virtualTypes[$d['target']]) || $change['change'] === 'removed') {
+                $this->injectedInto($d['target'], $d['target'], 2);
+            }
         } elseif ($d['kind'] === 'preference') {
             $this->graph->node($d['target'], 1, 'interface', $this->classData($d['target']));
             $this->graph->edge($id, $d['target'], 'changes implementation of', $data);
@@ -264,10 +300,23 @@ final class Analyzer
         return $plugins;
     }
 
+    /** Preferences whose implementation is the class or a virtual type of it. */
+    private function preferencesTo(string $class): array
+    {
+        if ($this->preferencesByClass === null) {
+            $this->preferencesByClass = [];
+            foreach ($this->wiring->preferences as $implementation => $preferences) {
+                $base = $this->wiring->base($implementation);
+                $this->preferencesByClass[$base] = array_merge($this->preferencesByClass[$base] ?? [], $preferences);
+            }
+        }
+        return $this->preferencesByClass[$class] ?? [];
+    }
+
     private function mayExtend(string $type, string $class): bool
     {
         $info = $this->classes->get($type);
-        return $info?->extends !== null && $this->classes->isA($type, $class);
+        return $info?->parents && $this->classes->isA($type, $class);
     }
 
     private function method(string $class, string $method, int $level, ?string $change = null, ?string $kind = null): string
@@ -276,7 +325,7 @@ final class Analyzer
         $declaring = $this->classes->declaring($class, $method);
         $entry = array_map(static fn($e) => "{$e['kind']}: {$e['label']}", $this->wiring->entryPoints[Wiring::key($class, $method)] ?? []);
         // Web API routes name the interface, not the class that runs.
-        foreach ($this->wiring->preferences[$class] ?? [] as $preference) {
+        foreach ($this->preferencesTo($class) as $preference) {
             foreach ($this->wiring->entryPoints[Wiring::key($preference['for'], $method)] ?? [] as $e) {
                 $entry[] = "{$e['kind']}: {$e['label']}";
             }
@@ -288,7 +337,7 @@ final class Analyzer
             : (isset($this->wiring->observerEvents[$class]) && $method === 'execute' ? 'observer' : 'method');
         $this->graph->node($id, $level, $kind, ['label' => "$method()", 'change' => $change,
             'file' => $declaring ? $this->project->relative($declaring->file) : null,
-            'line' => $declaring?->methods[strtolower($method)]->getStartLine(),
+            'line' => $declaring?->methods[strtolower($method)]['start'],
             'entry' => array_values(array_unique($entry))] + $this->classData($class));
         return $id;
     }

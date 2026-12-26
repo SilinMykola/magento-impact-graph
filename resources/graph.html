@@ -49,7 +49,7 @@ aside ul { margin: 0; padding-left: 18px; } aside li { margin-bottom: 6px; } cod
 const G = JSON.parse(document.getElementById('data').textContent);
 const $ = id => document.getElementById(id), stage = $('stage');
 const NODE_W = 290, NODE_H = 66, GAP_X = 100, GAP_Y = 14, TOP = 46, LEFT = 24;
-const COLORS = { plugin: 'plugin', event: 'event', observer: 'event', interface: 'interface', test: 'test', template: 'interface', target: 'plugin', route: 'changed', xml: 'test', module: 'interface' };
+const COLORS = { plugin: 'plugin', event: 'event', observer: 'event', interface: 'interface', test: 'test', template: 'interface', target: 'plugin', route: 'changed', xml: 'test', module: 'interface', virtual: 'interface' };
 const MODULE = G.view === 'module';
 const color = n => `var(--${n.level === 0 && !MODULE ? 'changed' : COLORS[n.kind] || 'method'})`;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -132,7 +132,7 @@ function details(n) {
     ...section('Calls of unknown type', (G.unresolved[n.id] || []).map(t => el('li', { textContent: t }))));
 }
 function overview() {
-  const legend = MODULE ? [['changed', 'Route, cron job, command'], ['event', 'Event or observer'], ['plugin', 'Plugin or its target'], ['test', 'Layout, UI component, XML'], ['interface', 'Interface or another module'], ['method', 'Class']] : [['changed', 'Changed code'], ['method', 'Method'], ['plugin', 'Plugin'], ['event', 'Event or observer'], ['interface', 'Interface or template'], ['test', 'Test']];
+  const legend = MODULE ? [['changed', 'Route, cron job, command'], ['event', 'Event or observer'], ['plugin', 'Plugin or its target'], ['test', 'Layout, UI component, XML'], ['interface', 'Interface, virtual type, another module'], ['method', 'Class']] : [['changed', 'Changed code'], ['method', 'Method'], ['plugin', 'Plugin'], ['event', 'Event or observer'], ['interface', 'Interface or template'], ['test', 'Test']];
   $('info').replaceChildren(el('h2', { textContent: 'How to read this' }),
     el('div', { textContent: MODULE ? 'On the left is everything that makes Magento run the module. Its classes follow in the order they are reached. On the right are the modules it needs and the events it dispatches. Select a box to see its path.' : 'The change is on the left. Its effects spread to the right. Select a box to see its path. Dashed lines are possible, not certain.' }),
     el('ul', { className: 'legend' }, ...legend.map(([c, t]) => { const i = el('i'); i.style.cssText = `--c:var(--${c})`; return el('li', {}, i, t); })),

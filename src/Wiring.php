@@ -20,6 +20,12 @@ final class Wiring
     public array $observerEvents = [];
     /** @var array<string, list<array>> "Class::method" => cron jobs and routes */
     public array $entryPoints = [];
+    /** @var array<string, array> virtual type => its base type and place */
+    public array $virtualTypes = [];
+    /** @var array<string, list<array>> type or virtual type => arguments that name something */
+    public array $arguments = [];
+    /** @var array<string, list<array>> value => arguments that name it */
+    public array $argumentsWith = [];
     /** @var array<string, string> */
     public array $errors = [];
 
@@ -57,6 +63,22 @@ final class Wiring
             $for = $attr($node, 'for');
             $this->preferences[$attr($node, 'type')][] = ['for' => $for] + $at($node);
             $this->preferenceFor[$for][$area] = $attr($node, 'type');
+        }
+        foreach ($xpath->query('/config/virtualType') as $node) {
+            $name = $attr($node, 'name');
+            // A second declaration may only add arguments.
+            $base = $attr($node, 'type') ?: ($this->virtualTypes[$name]['type'] ?? '');
+            $this->virtualTypes[$name] = ['type' => $base] + ($this->virtualTypes[$name] ?? []) + $at($node);
+        }
+        foreach ($xpath->query('/config/type/arguments//*[not(*)] | /config/virtualType/arguments//*[not(*)]') as $node) {
+            $path = [];
+            for ($e = $node; $e->nodeName !== 'arguments'; $e = $e->parentNode) {
+                array_unshift($path, $e->getAttribute('name'));
+            }
+            $argument = ['receiver' => $attr($e->parentNode, 'name'), 'path' => implode('/', $path),
+                'value' => self::withoutGenerated(ltrim(trim($node->textContent), '\\'))] + $at($node);
+            $this->arguments[$argument['receiver']][] = $argument;
+            $this->argumentsWith[$argument['value']][] = $argument;
         }
         foreach ($xpath->query('/config/type/plugin') as $node) {
             $target = $attr($node->parentNode, 'name');
@@ -106,6 +128,20 @@ final class Wiring
         }
     }
 
+    /** The real class behind a virtual type. */
+    public function base(string $type): string
+    {
+        for ($seen = []; isset($this->virtualTypes[$type]) && !isset($seen[$type]); $type = $this->virtualTypes[$type]['type']) {
+            $seen[$type] = true;
+        }
+        return $type;
+    }
+
+    private static function withoutGenerated(string $type): string
+    {
+        return (string)preg_replace('/\\\\(Proxy|Interceptor)$/', '', $type);
+    }
+
     public static function key(string $class, string $method): string
     {
         return $class . '::' . strtolower($method);
@@ -133,6 +169,14 @@ final class Wiring
             foreach ($list as $e) {
                 [$class, $method] = explode('::', $service);
                 $all["{$e['kind']} {$e['label']}"] = ['class' => $class, 'target' => $method] + $e;
+            }
+        }
+        foreach ($this->virtualTypes as $name => $v) {
+            $all["virtual type $name"] = ['kind' => 'virtual type', 'class' => $v['type'], 'target' => $name] + $v;
+        }
+        foreach ($this->arguments as $receiver => $list) {
+            foreach ($list as $a) {
+                $all["argument {$a['path']} of $receiver"] = ['kind' => 'argument', 'class' => $a['value'], 'target' => $receiver] + $a;
             }
         }
         return $all;

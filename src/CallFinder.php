@@ -3,14 +3,12 @@ declare(strict_types=1);
 
 namespace ImpactGraph;
 
-use PhpParser\Node;
-use PhpParser\Node\Expr;
-use PhpParser\NodeFinder;
-
-/** Finds the callers of methods. Text search picks the files, the syntax tree decides. */
+/** Finds the callers of methods. Text search picks the files, the types decide. */
 final class CallFinder
 {
     private readonly TypeResolver $types;
+    /** @var array<string, array<string, string>>|null class => classes passed to it in di.xml */
+    private ?array $configured = null;
 
     public function __construct(
         private readonly Project $project,
@@ -48,7 +46,7 @@ final class CallFinder
                 continue;
             }
             foreach ($this->classes->inFile(realpath($file) ?: $file) as $class) {
-                foreach ($class->methods as $method) {
+                foreach (array_keys($class->methods) as $method) {
                     $this->inMethod($class, $method, $byMethod, $calls, $unresolved);
                 }
             }
@@ -56,25 +54,22 @@ final class CallFinder
         return ['calls' => $calls, 'unresolved' => $unresolved];
     }
 
-    private function inMethod(ClassInfo $class, Node\Stmt\ClassMethod $method, array $byMethod, array &$calls, array &$unresolved): void
+    private function inMethod(ClassInfo $class, string $method, array $byMethod, array &$calls, array &$unresolved): void
     {
-        $nodes = (new NodeFinder())->find($method->stmts ?? [], static fn(Node $n) =>
-            ($n instanceof Expr\MethodCall || $n instanceof Expr\NullsafeMethodCall || $n instanceof Expr\StaticCall)
-            && $n->name instanceof Node\Identifier && isset($byMethod[$n->name->toLowerString()]));
-        foreach ($nodes as $call) {
-            $name = $call->name->toString();
-            $receivers = $call instanceof Expr\StaticCall
-                ? ($call->class instanceof Node\Name ? [$this->types->className($call->class, $class)] : [])
-                : $this->types->resolve($call->var, $class, $method);
+        foreach ($class->methods[$method]['calls'] as [$name, $expression, $line]) {
+            if (!isset($byMethod[strtolower($name)])) {
+                continue;
+            }
+            $receivers = $this->types->resolve($expression, $class, $method);
             foreach ($byMethod[strtolower($name)] as $key => $target) {
                 if (!$receivers) {
-                    $unresolved[$key][] = $this->project->relative($class->file) . ':' . $call->getStartLine();
+                    $unresolved[$key][] = $this->project->relative($class->file) . ':' . $line;
                     continue;
                 }
                 foreach ($receivers as $receiver) {
-                    if ($match = $this->reaches($receiver, $target, $name)) {
-                        $calls[] = ['target' => $key, 'class' => $class->name, 'method' => $method->name->toString(),
-                            'file' => $this->project->relative($class->file), 'line' => $call->getStartLine()] + $match;
+                    if ($match = $this->reaches($receiver, $target, $name, $class->name)) {
+                        $calls[] = ['target' => $key, 'class' => $class->name, 'method' => $class->methods[$method]['name'],
+                            'file' => $this->project->relative($class->file), 'line' => $line] + $match;
                         break;
                     }
                 }
@@ -108,7 +103,7 @@ final class CallFinder
      *
      * @return array{via: ?string, certain: bool}|null
      */
-    private function reaches(string $receiver, string $target, string $method): ?array
+    private function reaches(string $receiver, string $target, string $method, ?string $caller = null): ?array
     {
         $receiver = preg_replace('/\\\\(Proxy|Interceptor)$/', '', $receiver);
         if ($this->classes->isA($receiver, $target)) {
@@ -120,8 +115,17 @@ final class CallFinder
         if (!$this->classes->isA($target, $receiver) || !$this->classes->declaring($receiver, $method)) {
             return null;
         }
-        // The caller knows only a parent or an interface. It is certain when DI maps that type to the target.
+        // The caller knows only a parent or an interface. It is certain when di.xml gives this caller the target...
+        foreach ($caller ? $this->given($caller) : [] as $given) {
+            if ($this->classes->isA($given, $receiver) && $this->classes->isA($given, $target)
+                && $this->classes->declaring($given, $method)?->name === $target
+            ) {
+                return ['via' => $receiver, 'certain' => true];
+            }
+        }
+        // ...or maps that type to the target.
         foreach ($this->wiring->preferenceFor[$receiver] ?? [] as $implementation) {
+            $implementation = $this->wiring->base($implementation);
             if ($this->classes->isA($implementation, $target)
                 && $this->classes->declaring($implementation, $method)?->name === $target
             ) {
@@ -129,5 +133,22 @@ final class CallFinder
             }
         }
         return ['via' => $receiver, 'certain' => false];
+    }
+
+    /** @return list<string> classes that di.xml passes to a class or to a virtual type of it */
+    private function given(string $class): array
+    {
+        if ($this->configured === null) {
+            $this->configured = [];
+            foreach ($this->wiring->arguments as $receiver => $arguments) {
+                foreach ($arguments as $argument) {
+                    $value = $this->wiring->base($argument['value']);
+                    if (str_contains($value, '\\')) {
+                        $this->configured[$this->wiring->base($receiver)][$value] = $value;
+                    }
+                }
+            }
+        }
+        return array_values($this->configured[$class] ?? []);
     }
 }

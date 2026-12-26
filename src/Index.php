@@ -19,7 +19,7 @@ final class Index
     public function __construct(private readonly Project $project)
     {
         $directory = "$project->root/var/impact-graph";
-        $usable = is_dir("$project->root/var") && (is_dir($directory) || @mkdir($directory)) && is_writable($directory);
+        $usable = $project->useIndex && is_dir("$project->root/var") && (is_dir($directory) || @mkdir($directory)) && is_writable($directory);
         $this->file = $usable ? "$directory/index" : null;
         if ($this->file && is_file($this->file)) {
             $data = @gzinflate((string)file_get_contents($this->file));

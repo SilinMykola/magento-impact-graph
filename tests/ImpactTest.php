@@ -258,6 +258,19 @@ XML,
         self::assertStringContainsString('viaFactory', $load());
     }
 
+    public function testNoIndex(): void
+    {
+        mkdir("$this->root/var");
+        $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/bin/impact-graph') . ' symbol '
+            . escapeshellarg('Acme\Demo\Model\Foo::load') . ' --path=' . escapeshellarg($this->root);
+        $without = shell_exec("$command --no-index");
+        self::assertStringContainsString('viaFactory', $without);
+        self::assertDirectoryDoesNotExist("$this->root/var/impact-graph");
+
+        self::assertSame($without, shell_exec($command));
+        self::assertFileExists("$this->root/var/impact-graph/index");
+    }
+
     public function testProjectReachedThroughASymlink(): void
     {
         symlink($this->root, "$this->root-link");

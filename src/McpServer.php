@@ -8,7 +8,7 @@ final class McpServer
 {
     private const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
-    public function __construct(private readonly string $directory)
+    public function __construct(private readonly string $directory, private readonly bool $useIndex = true)
     {
     }
 
@@ -56,7 +56,7 @@ final class McpServer
     private function call(string $tool, array $arguments): array
     {
         try {
-            $project = new Project(Project::detect((string)($arguments['path'] ?? $this->directory)));
+            $project = new Project(Project::detect((string)($arguments['path'] ?? $this->directory)), $this->useIndex);
             $analyzer = new Analyzer($project);
             $depth = max(1, min(4, (int)($arguments['depth'] ?? Analyzer::DEFAULT_DEPTH)));
             $graph = match ($tool) {

@@ -5,7 +5,7 @@ Draws two graphs of Magento 2 and Mage-OS code:
 - **a module**: what makes Magento run it (events, plugins, routes, cron, controllers, layout), how its classes work together, and which modules it needs;
 - **a change** (branch or pull request): what it affects, such as callers, plugins, DI preferences, observers, cron jobs, Web API routes and tests.
 
-What was read from PHP files is kept in `var/impact-graph` of the Magento project, so the first run is the slowest. The index checks every file by its content, is never out of date, and can be deleted at any time. No project code is executed.
+No project code is executed.
 
 ## Use
 
@@ -28,6 +28,19 @@ vendor/bin/impact-graph symbol 'Magento\Catalog\Model\Product::getIdentities'
 | `--depth=N` | levels of callers to follow for a change, default 2 |
 | `--format=text\|json\|html` | the HTML page is one file and makes no network requests |
 | `--output=FILE` | write to a file |
+| `--no-index` | do not read or write the [index](#index) |
+
+## Index
+
+Parsing PHP takes most of the time, so the tool keeps what it has read in an index. It is on by default.
+
+- **Where:** `var/impact-graph/index` in the Magento project, one file. For Magento Open Source it is about 15–20 MB. The folder has its own `.gitignore`, so it does not get into git. If the project has no writable `var` folder, the tool works without an index.
+- **What:** classes, method calls and types from PHP files. XML is quick to read and is read again on every run.
+- **When:** it is filled as files are needed. The first run on a project is the slowest, for example 19 seconds for `Quote::collectTotals` and 3.5 seconds after that.
+- **Is it up to date?** Yes. Every file is compared by its content, also after you edit it or switch branches.
+- **How to remove it:** delete `var/impact-graph`. The next run creates it again.
+
+To run without it, add `--no-index`. The result is the same, only slower. For the MCP server, add it to the command: `impact-graph mcp --no-index`.
 
 ## Connect an AI agent
 

@@ -15,7 +15,8 @@ final class Project
 
     public readonly string $root;
 
-    public function __construct(string $root)
+    /** @param bool $useIndex read and write the index in var/impact-graph */
+    public function __construct(string $root, public readonly bool $useIndex = true)
     {
         // One spelling of every path, also when the project is reached through a symlink.
         $this->root = $root = realpath($root) ?: $root;

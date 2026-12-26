@@ -26,14 +26,18 @@ Draws a Magento 2 module, or what a change affects.
   --depth=N       levels of callers to follow (default 2)
   --format=text|json|html
   --output=FILE   write to a file instead of the terminal
+  --no-index      do not read or write the index in var/impact-graph
 
 TXT;
 
 $options = ['path' => getcwd(), 'depth' => (string)Analyzer::DEFAULT_DEPTH, 'format' => 'text', 'output' => null];
 $arguments = [];
+$useIndex = true;
 foreach (array_slice($argv, 1) as $argument) {
     if (preg_match('/^--(\w+)=(.*)$/', $argument, $m) && array_key_exists($m[1], $options)) {
         $options[$m[1]] = $m[2];
+    } elseif ($argument === '--no-index') {
+        $useIndex = false;
     } elseif (str_starts_with($argument, '-')) {
         fwrite(STDERR, $usage);
         exit(in_array($argument, ['-h', '--help'], true) ? 0 : 2);
@@ -51,11 +55,11 @@ if (!in_array($command, ['module', 'diff', 'symbol', 'mcp'], true)
 }
 try {
     if ($command === 'mcp') {
-        (new McpServer($options['path']))->run(STDIN, STDOUT);
+        (new McpServer($options['path'], $useIndex))->run(STDIN, STDOUT);
         exit(0);
     }
     $depth = max(1, (int)$options['depth']);
-    $project = new Project(Project::detect($options['path']));
+    $project = new Project(Project::detect($options['path']), $useIndex);
     $graph = match ($command) {
         'module' => (new ModuleAnalyzer($project))->module($arguments[1], $arguments[2] ?? null),
         'diff' => (new Analyzer($project))->diff($arguments[1] ?? 'HEAD', $depth),

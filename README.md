@@ -57,3 +57,7 @@ Not followed: virtual types, variable method names, event names built at runtime
 composer install
 vendor/bin/phpunit tests
 ```
+
+## Credits
+
+Created by [Mykola Silin](https://github.com/SilinMykola) together with [Claude](https://claude.com) by Anthropic: the idea, requirements and direction are mine, and most of the code was written by Claude.

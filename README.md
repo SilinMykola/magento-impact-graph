@@ -3,6 +3,7 @@
 **See what a Magento 2 change really touches, before you merge it.** Magento connects code through plugins, preferences, observers, virtual types and layout XML, so "find usages" shows only a part of the picture. This tool reads PHP and XML together and draws the rest.
 
 [![CI](https://github.com/SilinMykola/magento-impact-graph/actions/workflows/ci.yml/badge.svg)](https://github.com/SilinMykola/magento-impact-graph/actions/workflows/ci.yml)
+[![Packagist](https://img.shields.io/packagist/v/silin/magento-impact-graph.svg)](https://packagist.org/packages/silin/magento-impact-graph)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![PHP 8.2+](https://img.shields.io/badge/php-8.2%2B-777bb4.svg)](composer.json)
 
@@ -19,13 +20,19 @@ Each graph is an interactive HTML page in one file, a text report for the termin
 ## Quick start
 
 ```bash
-git clone https://github.com/SilinMykola/magento-impact-graph.git
-cd magento-impact-graph && composer install
-
-bin/impact-graph project --path=/path/to/magento --format=html --output=project.html
+composer require --dev silin/magento-impact-graph
+vendor/bin/impact-graph project --format=html --output=project.html
 ```
 
-Open `project.html` in a browser. The examples below are run from the Magento root, with `impact-graph` standing for the path to `bin/impact-graph`.
+Open `project.html` in a browser. The examples below write `impact-graph` for `vendor/bin/impact-graph`.
+
+Or keep it outside the project, for example to look at a shop without changing its `composer.json`:
+
+```bash
+git clone https://github.com/SilinMykola/magento-impact-graph.git
+cd magento-impact-graph && composer install
+bin/impact-graph project --path=/path/to/magento --format=html --output=project.html
+```
 
 ## A change
 
@@ -93,7 +100,7 @@ Two views: **Steps**, from the cause to its effects, and **Network**, a live map
 `impact-graph mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout. It works with any MCP client. It changes nothing in your code; it only writes its index.
 
 ```bash
-claude mcp add magento-impact -- /path/to/bin/impact-graph mcp --path=/path/to/magento
+claude mcp add magento-impact -- /path/to/vendor/bin/impact-graph mcp --path=/path/to/magento
 ```
 
 | Tool | Answers |

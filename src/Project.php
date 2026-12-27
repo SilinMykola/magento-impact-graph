@@ -86,6 +86,8 @@ final class Project
                 }
             }
         }
+        // File systems list files in different orders; the result must be the same on every machine.
+        ksort($files, SORT_STRING);
         return $this->files = array_keys($files);
     }
 

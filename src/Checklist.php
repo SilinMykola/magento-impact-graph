@@ -74,7 +74,11 @@ final class Checklist
             $config = $this->config("dev/tests/$m[1]", $config);
             return [$m[1], 'cd ' . escapeshellarg("dev/tests/$m[1]") . " && ../../../vendor/bin/phpunit -c $config " . escapeshellarg($m[2])];
         }
-        return preg_match('~/Test/Unit/|^(lib/internal|setup)/~', $file)
+        if (str_contains($file, '/Test/Integration/')) {
+            return ['integration', "cd 'dev/tests/integration' && ../../../vendor/bin/phpunit -c " . $this->config('dev/tests/integration', 'phpunit.xml')
+                . ' ' . escapeshellarg("../../../$file")];
+        }
+        return preg_match('~/Test/Unit/|^(lib/internal|setup|dev/tests/unit)/~', $file)
             ? ['unit', 'vendor/bin/phpunit -c dev/tests/unit/' . $this->config('dev/tests/unit', 'phpunit.xml') . ' ' . escapeshellarg($file)]
             : ['other', null];
     }

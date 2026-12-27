@@ -29,7 +29,7 @@ final class McpServer
 
     public function handle(mixed $message): ?array
     {
-        if (!is_array($message) || !is_string($message['method'] ?? null)) {
+        if (!is_array($message) || !is_string($message['method'] ?? null) || ($message['jsonrpc'] ?? null) !== '2.0') {
             return $this->error($message['id'] ?? null, is_array($message) ? -32600 : -32700, 'Invalid message');
         }
         if (!array_key_exists('id', $message)) {

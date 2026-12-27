@@ -15,7 +15,7 @@ final class Sections
                 $order[] = "- {$item['method']} (" . implode(', ', $areas) . ')';
                 foreach ($steps ?: [['plugin' => null, 'kind' => 'no plugins']] as $i => $step) {
                     $order[] = '  ' . ($i + 1) . ". {$step['kind']}" . ($step['plugin'] === null ? ''
-                        : ": {$step['plugin']} [sortOrder {$step['sortOrder']}, {$step['module']}]");
+                        : ": {$step['plugin']} [sortOrder {$step['sortOrder']}" . ($step['module'] ? ", {$step['module']}" : '') . ']');
                 }
             }
         }

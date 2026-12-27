@@ -148,7 +148,7 @@ final class ClassRepository
             if (str_ends_with($name, 'Factory') && !$this->get($name)) {
                 $name = substr($name, 0, -strlen('Factory'));
             }
-            if ($name !== $class->name && !str_ends_with($name, 'Exception')) {
+            if ($name !== $class->name) {
                 $result[$name] ??= $line;
             }
         }

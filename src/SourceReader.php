@@ -15,7 +15,7 @@ use PhpParser\ParserFactory;
 final class SourceReader
 {
     /** Change it when ClassInfo or the way it is filled changes: the index is then built again. */
-    public const FORMAT = 2;
+    public const FORMAT = 3;
 
     private const MAX_DEPTH = 8;
     private const NOT_CLASSES = [
@@ -99,14 +99,21 @@ final class SourceReader
             $name = $param->var instanceof Expr\Variable ? (string)$param->var->name : '';
             $types = $this->nativeTypes($param->type);
             foreach ($types as $type) {
-                $params[] = [$type, $param->getStartLine()];
+                $params[] = [$type, $param->getStartLine(), $name];
+                $refs[$type] ??= $param->getStartLine();
             }
             if (!$types && preg_match('/@param\s+(\S+)\s+\$' . preg_quote($name, '/') . '\b/', $doc, $m)) {
                 $types = $this->docTypes($m[1]);
+                foreach ($types as $type) {
+                    $params[] = [rtrim($type, '[]'), $param->getStartLine(), $name];
+                }
             }
             $vars[$name] = array_map(static fn($t) => ['type', $t], $types);
         }
         $returns = $this->nativeTypes($method->returnType);
+        foreach (array_diff($returns, ['static']) as $type) {
+            $refs[$type] ??= $method->getStartLine();
+        }
         if (preg_match('/@return\s+(\S+)/', $doc, $m)) {
             $returns = $m[1] === '$this' ? ['static'] : ($returns ?: $this->docTypes($m[1]));
         }
@@ -118,7 +125,12 @@ final class SourceReader
                     $documented[$m[2]] = array_map(static fn($t) => ['type', $t], $this->docTypes($m[1]));
                 }
             }
-            if ($node instanceof Expr\Assign) {
+            if ($node instanceof Node\Stmt\ClassLike) {
+                // Calls in an anonymous class belong to this method, but its $this is another object.
+                foreach ($this->finder->find($node->stmts, static fn(Node $n) => $n instanceof Expr\Variable && $n->name === 'this') as $other) {
+                    $other->setAttribute('other', true);
+                }
+            } elseif ($node instanceof Expr\Assign) {
                 $this->readAssign($node, $method->name->toLowerString(), $vars, $assigns);
             } elseif ($node instanceof Node\Stmt\Foreach_ && $node->valueVar instanceof Expr\Variable && is_string($node->valueVar->name)) {
                 $vars[$node->valueVar->name][] = ['element', $this->expression($node->expr)];
@@ -154,7 +166,7 @@ final class SourceReader
         if ($to instanceof Expr\Variable && is_string($to->name)) {
             $vars[$to->name][] = $this->expression($node->expr);
         } elseif ($to instanceof Expr\PropertyFetch && $to->name instanceof Node\Identifier
-            && $to->var instanceof Expr\Variable && $to->var->name === 'this'
+            && $to->var instanceof Expr\Variable && $to->var->name === 'this' && !$to->var->hasAttribute('other')
         ) {
             $assigns[$to->name->toString()][] = [$this->expression($node->expr), $method];
         }
@@ -167,7 +179,7 @@ final class SourceReader
         }
         $next = fn(Expr $inner): ?array => $this->expression($inner, $depth + 1);
         return match (true) {
-            $e instanceof Expr\Variable && $e->name === 'this' => ['type', $this->class],
+            $e instanceof Expr\Variable && $e->name === 'this' => $e->hasAttribute('other') ? null : ['type', $this->class],
             $e instanceof Expr\Variable && is_string($e->name) => ['var', $e->name],
             ($e instanceof Expr\PropertyFetch || $e instanceof Expr\NullsafePropertyFetch) && $e->name instanceof Node\Identifier
                 => ['property', $next($e->var), $e->name->toString()],
@@ -218,7 +230,7 @@ final class SourceReader
             $type instanceof Node\NullableType => $this->nativeTypes($type->type),
             $type instanceof Node\UnionType, $type instanceof Node\IntersectionType
                 => array_merge(...array_map($this->nativeTypes(...), $type->types)),
-            $type instanceof Node\Name => [$type->toString()],
+            $type instanceof Node\Name => [$type->toLowerString() === 'static' ? 'static' : $this->className($type)],
             default => [],
         };
     }
@@ -243,7 +255,11 @@ final class SourceReader
             return substr($type, 1);
         }
         if (in_array(strtolower($type), ['self', 'static'], true)) {
-            return strtolower($type);
+            // In a comment "self" often means the same as "$this".
+            return 'static';
+        }
+        if (strtolower($type) === 'parent') {
+            return $this->parent ?? $this->class;
         }
         [$first, $rest] = explode('\\', $type, 2) + [1 => null];
         $import = $this->imports[strtolower($first)] ?? null;

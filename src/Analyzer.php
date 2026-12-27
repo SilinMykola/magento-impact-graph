@@ -258,14 +258,14 @@ final class Analyzer
                 continue;
             }
             $code = (string)file_get_contents($file);
-            preg_match_all('/dispatch\(\s*[\'"]' . preg_quote($event, '/') . '[\'"]/i', $code, $m, PREG_OFFSET_CAPTURE);
-            foreach ($m[0] as [, $offset]) {
-                $line = substr_count($code, "\n", 0, $offset) + 1;
-                foreach ($this->classes->inFile(realpath($file) ?: $file) as $class) {
-                    if ($method = $class->methodAt($line)) {
-                        $to = $this->method($class->name, $method, $level);
-                        $this->graph->edge("event:$event", $to, 'dispatched by',
-                            ['file' => $this->project->relative($file), 'line' => $line]);
+            foreach (stripos($code, $event) !== false ? $this->classes->inFile(realpath($file) ?: $file) : [] as $class) {
+                foreach ($class->methods as $method) {
+                    foreach ($method['calls'] as [$name, , $line, $argument]) {
+                        if ($name === 'dispatch' && $argument !== null && strtolower($argument) === $event) {
+                            $to = $this->method($class->name, $method['name'], $level);
+                            $this->graph->edge("event:$event", $to, 'dispatched by',
+                                ['file' => $this->project->relative($file), 'line' => $line]);
+                        }
                     }
                 }
             }
@@ -275,6 +275,11 @@ final class Analyzer
     private function declaration(array $change, array &$frontier): void
     {
         $d = $change['declaration'];
+        if ($d['class'] === '' && in_array($d['kind'], ['plugin', 'observer'], true)) {
+            // An area or another module can change a declaration without repeating its class.
+            $declared = ($d['kind'] === 'plugin' ? $this->wiring->plugins : $this->wiring->observers)[$d['target']] ?? [];
+            $d['class'] = $declared["{$d['area']}/{$d['name']}"]['type'] ?? $declared["global/{$d['name']}"]['type'] ?? '';
+        }
         $id = "{$d['file']} {$d['label']}";
         $this->graph->node($id, 0, 'xml', ['label' => $d['label'], 'context' => $d['file'], 'file' => $d['file'],
             'line' => $d['line'], 'change' => $change['change']]);
@@ -299,6 +304,9 @@ final class Analyzer
         } elseif ($d['kind'] === 'observer') {
             $this->graph->node("event:{$d['target']}", 1, 'event', ['label' => $d['target'], 'context' => 'event']);
             $this->graph->edge($id, "event:{$d['target']}", 'runs on', $data);
+            if ($d['class'] !== '') {
+                $this->graph->edge($id, $this->method($d['class'], 'execute', 1, null, 'observer'), 'declares', $data);
+            }
             $this->dispatchers($d['target'], 2);
         } elseif ($d['kind'] === 'argument' || $d['kind'] === 'virtual type') {
             $this->diType($d['target'], 1);

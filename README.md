@@ -117,11 +117,11 @@ To run without it, add `--no-index`. The result is the same, only slower. For th
 
 ## How far to trust it
 
-- **Certain** links are proven by declared types, inheritance and `di.xml`, virtual types and arguments included.
+- **Certain** links are proven by declared types, inheritance and `di.xml`, virtual types and arguments included. One area of Magento is enough: a call that reaches the class only in the admin panel is certain too.
 - **Possible** links: the caller knows only a parent class or interface, and DI does not map it to the changed class.
 - **Not certain** calls have a matching method name on a receiver of unknown type. They are listed, never dropped silently.
 
-Not followed: variable method names and event names built at runtime. An empty result means "nothing found", not "safe".
+Not followed: variable method names, event names built at runtime, and trait methods that are renamed with `as` or chosen with `insteadof`. A change of a `use` line alone is listed, but not followed. An empty result means "nothing found", not "safe".
 
 ## Develop
 

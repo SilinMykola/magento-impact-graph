@@ -26,7 +26,7 @@ final class Git
      */
     public function changes(string $commit): array
     {
-        $diff = $this->run('diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-textconv', '--find-renames',
+        $diff = $this->run('diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-textconv', '--find-renames', '--relative',
             '--src-prefix=a/', '--dst-prefix=b/', $commit, '--');
         $changes = [];
         $old = $key = null;
@@ -57,7 +57,7 @@ final class Git
 
     public function show(string $commit, string $path): string
     {
-        return $this->run('show', '--no-textconv', "$commit:$path");
+        return $this->run('show', '--no-textconv', "$commit:./$path");
     }
 
     private function run(string ...$args): string

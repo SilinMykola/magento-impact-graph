@@ -15,6 +15,9 @@ final class Project
     /** @var array<string, string>|null */
     private ?array $modules = null;
 
+    /** @var array<string, bool>|null */
+    private ?array $order = null;
+
     public readonly string $root;
 
     /** @param bool $useIndex read and write the index in var/impact-graph */
@@ -27,7 +30,8 @@ final class Project
         }
         $this->addPsr4($this->json("$root/composer.json")['autoload']['psr-4'] ?? [], $root);
         $installed = $this->json("$root/vendor/composer/installed.json");
-        foreach ($installed['packages'] ?? [] as $package) {
+        // Composer 1 has the list of packages at the top level and no paths.
+        foreach ($installed['packages'] ?? $installed as $package) {
             $dir = "$root/vendor/composer/" . ($package['install-path'] ?? "../{$package['name']}");
             $this->addPsr4($package['autoload']['psr-4'] ?? [], $dir);
         }
@@ -127,13 +131,19 @@ final class Project
      */
     public function moduleOrder(): array
     {
-        $config = "$this->root/app/etc/config.php";
-        $order = is_file($config) ? $this->modulesInConfig((string)file_get_contents($config)) : [];
-        if (array_diff_key($this->modules(), $order)) {
-            // A module that setup:upgrade has not seen yet, or a checkout without an installation.
-            $order += array_fill_keys((new ModuleSequence())->sort($this->sequences()), true);
+        if ($this->order === null) {
+            $config = "$this->root/app/etc/config.php";
+            $this->order = is_file($config) ? $this->modulesInConfig((string)file_get_contents($config)) : [];
+            if (array_diff_key($this->modules(), $this->order)) {
+                // A module that setup:upgrade has not seen yet, or a checkout without an installation: sort like setup:upgrade.
+                $sorted = [];
+                foreach ((new ModuleSequence())->sort($this->sequences()) as $module) {
+                    $sorted[$module] = $this->order[$module] ?? true;
+                }
+                $this->order = $sorted + $this->order;
+            }
         }
-        return $order;
+        return $this->order;
     }
 
     /** @return array<string, list<string>> Vendor_Module => modules that must be loaded before it */
@@ -206,7 +216,7 @@ final class Project
 
     public static function isTest(string $file): bool
     {
-        return (bool)preg_match('~(^|/)(dev/tests|Tests?)/~', $file);
+        return (bool)preg_match('~(^|/)(dev/tests|tests?)/~i', $file);
     }
 
     private function addPsr4(array $map, string $base): void

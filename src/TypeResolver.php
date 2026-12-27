@@ -20,7 +20,7 @@ final class TypeResolver
         }
         $next = fn(?array $e): array => $this->resolve($e, $class, $method, $depth + 1);
         return match ($expression[0]) {
-            'type' => [$expression[1]],
+            'type' => [$expression[1] === 'static' ? $class->name : $expression[1]],
             'var' => self::merge(array_map($next, $class->methods[$method]['vars'][$expression[1]] ?? [])),
             'property' => $this->property($next($expression[1]), $expression[2], $depth),
             'call' => $this->returnTypes($next($expression[1]), $expression[2]),
@@ -40,7 +40,7 @@ final class TypeResolver
                     $found = array_merge($found, $this->resolve($expression, $info, $method, $depth + 1));
                 }
                 if ($found) {
-                    $types[] = $found;
+                    $types[] = array_map(static fn($type) => $type === 'static' ? $owner : $type, $found);
                     break;
                 }
             }
@@ -59,7 +59,7 @@ final class TypeResolver
             }
             $declaring = $this->classes->declaring($owner, $method);
             foreach ($declaring?->methods[strtolower($method)]['returns'] ?? [] as $type) {
-                $types[] = in_array(strtolower($type), ['self', 'static'], true) ? $owner : $type;
+                $types[] = $type === 'static' ? $owner : $type;
             }
         }
         return array_values(array_unique($types));

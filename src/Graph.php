@@ -30,6 +30,7 @@ final class Graph
     public function node(string $id, int $level, string $kind, array $data = []): bool
     {
         if (isset($this->nodes[$id])) {
+            $this->nodes[$id]['entry'] = array_values(array_unique([...$this->nodes[$id]['entry'], ...$data['entry'] ?? []]));
             return false;
         }
         $this->nodes[$id] = ['id' => $id, 'level' => $level, 'kind' => $kind] + $data

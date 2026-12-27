@@ -90,7 +90,7 @@ function draw() {
   const starts = nodes.filter(n => !n.level).length, last = Math.max(0, ...nodes.map(n => n.level));
   $('counts').textContent = PROJECT ? `${view.nodes.length} of ${G.nodes.length} modules, ${view.edges.length} links` : MODULE && network ? `${nodes.length} dots, ${edges.length} links` : MODULE ? `${starts} starts, ${nodes.filter(n => n.level && n.level < last).length} boxes in the module, ${edges.length} links` : `${starts} changed, ${nodes.filter(n => n.level && n.kind !== 'test').length} affected, ${nodes.filter(n => n.kind === 'test').length} tests`;
   network ? drawNetwork() : drawSteps();
-  pick(view.nodes.some(n => n.id === picked) ? picked : null);
+  pick(view.nodes.some(n => n.id === picked) ? picked : null, true);
 }
 
 // The map of a project: your modules with what they touch, all modules, or one module with its neighbours.
@@ -155,9 +155,9 @@ function heading(i, last) {
   return i === 0 ? 'What starts it' : i === last && G.nodes.some(n => n.level === i && n.id.startsWith('needs:')) ? 'What it needs and dispatches' : `Module, step ${i}`;
 }
 
-function pick(id) {
+function pick(id, again = false) {
   const shown = network ? !!light : stage.classList.contains('on');
-  picked = picked === id && id !== null && shown ? null : id;
+  picked = !again && picked === id && id !== null && shown ? null : id;
   const hit = new Set(picked ? [picked] : []), lit = new Set();
   // A module is densely linked, so only the way to the box is followed to its end; what it uses is one step.
   if (picked) for (const [a, b] of [['from', 'to'], ['to', 'from']]) {
@@ -176,7 +176,7 @@ const open = x => { if (x.file && G.editorRoot) location.href = url(x); };
 const place = x => { if (!x.file) return ''; const text = `${x.file}:${x.line || 1}`; return el('code', {}, ' ', G.editorRoot ? el('a', { href: url(x), title: 'Open in PhpStorm', textContent: text }) : text); };
 const go = (id, text = id) => { if (!view.nodes.some(n => n.id === id) && !(PROJECT && G.nodes.some(n => n.id === id))) return id; const a = el('a', { href: '#', title: id, textContent: text }); a.onclick = e => { e.preventDefault(); picked = null; reveal(id); pick(id); show(view.nodes.find(n => n.id === id)); }; return a; };
 // A module that the filters hide: show it with its neighbours.
-const reveal = id => { if (PROJECT && !view.nodes.some(n => n.id === id)) { focus = id; draw(); } };
+const reveal = id => { if (!PROJECT || view.nodes.some(n => n.id === id)) return; hiddenGroups.clear(); draw(); if (!view.nodes.some(n => n.id === id)) { focus = id; draw(); } };
 const show = n => network ? center(n) : n.card.scrollIntoView({ block: 'center', inline: 'center' });
 const name = id => id.replace(/^(needs|used by|event|controller|cli|xml|all|route|cron):/, '');
 const section = (title, items) => items.length ? [el('h2', { textContent: title }), el('ul', {}, ...items)] : [];
@@ -206,7 +206,7 @@ function details(n) {
 function order(n) {
   return data().pluginOrder.filter(o => o.node === n.id).flatMap(o => [el('h2', { textContent: `Plugin order of ${o.method.split('::')[1]}()` }), ...o.variants.flatMap(v => [
     el('div', { textContent: v.areas.join(', ') }),
-    el('ol', {}, ...(v.steps.length ? v.steps.map(s => el('li', {}, s.plugin ? `${s.kind}: ${s.plugin}` : s.kind, s.plugin ? el('code', { textContent: ` sortOrder ${s.sortOrder}, ${s.module}` }) : '')) : [el('li', { textContent: 'no plugins' })]))])]);
+    el('ol', {}, ...(v.steps.length ? v.steps.map(s => el('li', {}, s.plugin ? `${s.kind}: ${s.plugin}` : s.kind, s.plugin ? el('code', { textContent: ` sortOrder ${s.sortOrder}${s.module ? `, ${s.module}` : ''}` }) : '')) : [el('li', { textContent: 'no plugins' })]))])]);
 }
 function conflicts(list) {
   return section('Several preferences for the same type', list.map(c => el('li', {}, `${c.for} (${c.area})`, el('br'), `Magento uses ${c.winner.type} from ${c.winner.module}, loaded last`, place(c.winner),

@@ -47,6 +47,7 @@ final class ModuleAnalyzer
             return $this->module($module);
         } finally {
             $this->everyClass = false;
+            $this->grouped = true;
         }
     }
 
@@ -237,6 +238,11 @@ final class ModuleAnalyzer
         }
         foreach ($this->virtual as $name => $virtual) {
             $this->reach($name, $virtual['type'], 'is a configured', $virtual);
+            foreach ($this->wiring->entryPoints as $service => $entries) {
+                foreach (str_starts_with($service, "$name::") ? $entries : [] as $e) {
+                    $this->start("{$e['kind']}:{$e['label']}", 'route', $e['label'], $e['kind'] === 'cron' ? 'cron job' : 'Web API', $name, 'runs', $e);
+                }
+            }
             foreach ($this->wiring->preferences[$name] ?? [] as $preference) {
                 $this->start($preference['for'], 'interface', $this->short($preference['for']), $this->folder($preference['for']),
                     $name, 'replaced by DI with', $preference, $preference['area']);
@@ -248,8 +254,8 @@ final class ModuleAnalyzer
                 $note = "argument {$argument['path']} in di.xml";
                 if (isset($this->nodeOf[$receiver])) {
                     // Arguments of the module's own types: only names of classes and virtual types matter here.
-                    if (isset($this->nodeOf[$value]) || str_contains($value, '\\') || isset($this->wiring->virtualTypes[$value])) {
-                        $this->reach($receiver, $value, 'receives', $argument, $note);
+                    if (isset($this->nodeOf[$value]) || isset($this->wiring->virtualTypes[$value]) || $this->classes->get(explode('::', $value)[0])) {
+                        $this->reach($receiver, explode('::', $value)[0], 'receives', $argument, $note);
                     }
                 } elseif (isset($this->nodeOf[$value])) {
                     $this->start($receiver, 'interface', $this->short($receiver),

@@ -248,7 +248,7 @@ final class Wiring
         }
         foreach ($this->observers as $event => $list) {
             foreach ($list as $o) {
-                $all["observer {$o['type']} of $event"] = ['kind' => 'observer', 'class' => $o['type'], 'target' => $event] + $o;
+                $all["observer {$o['name']} of $event"] = ['kind' => 'observer', 'class' => $o['type'], 'target' => $event] + $o;
             }
         }
         foreach ($this->entryPoints as $service => $list) {

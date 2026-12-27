@@ -472,6 +472,85 @@ XML,
         $this->assertEdge($graph, 'Acme_Demo', 'uses', 'Acme_Other');
     }
 
+    public function testNewModuleIsPutWhereItsSequenceNeedsIt(): void
+    {
+        $this->write('app/etc/config.php', "<?php\nreturn ['modules' => ['Acme_Demo' => 1, 'Acme_Off' => 0]];");
+        $this->write('app/code/Acme/Demo/etc/module.xml', '<config><module name="Acme_Demo"><sequence><module name="Acme_Other"/></sequence></module></config>');
+
+        self::assertSame(['Acme_Other' => true, 'Acme_Demo' => true, 'Acme_Off' => false], (new Project($this->root))->moduleOrder());
+    }
+
+    public function testDiffFindsAPluginDisabledInAnArea(): void
+    {
+        $this->write('app/code/Acme/Demo/etc/frontend/di.xml', '<config><type name="Acme\Demo\Api\FooInterface"><plugin name="p"/></type></config>');
+        $this->git('add', '.');
+        $this->commit();
+        $this->write('app/code/Acme/Demo/etc/frontend/di.xml', '<config><type name="Acme\Demo\Api\FooInterface"><plugin name="p" disabled="true"/></type></config>');
+
+        self::assertArrayHasKey('Acme\Demo\Api\FooInterface::load', $this->analyzer()->diff('HEAD')->nodes);
+    }
+
+    public function testCallOnAClassIsAffectedByAPluginOnItsInterface(): void
+    {
+        $this->write('app/code/Acme/Demo/Model/Direct.php', "<?php\nnamespace Acme\Demo\Model; class Direct { public function __construct(private Foo \$foo) {} public function go() { return \$this->foo->load(1); } }");
+        $graph = $this->analyzer()->symbol('Acme\Demo\Plugin\FooPlugin::afterLoad', 3);
+        $this->assertEdge($graph, 'Acme\Demo\Api\FooInterface::load', 'called by', 'Acme\Demo\Model\Direct::go');
+    }
+
+    public function testMagentoInASubfolderOfTheRepository(): void
+    {
+        $outer = $this->root;
+        exec('rm -rf ' . escapeshellarg("$outer/.git") . ' && mkdir ' . escapeshellarg("$outer-repo"));
+        rename($outer, "$outer-repo/src");
+        rename("$outer-repo", $outer);
+        $this->git('init', '-q');
+        $this->commit();
+        $foo = "$outer/src/app/code/Acme/Demo/Model/Foo.php";
+        file_put_contents($foo, str_replace('return 1;', 'return 2;', (string)file_get_contents($foo)));
+        $graph = (new Analyzer(new Project("$outer/src")))->diff('HEAD');
+
+        self::assertSame(['Acme\Demo\Model\Foo::other'], $this->changed($graph));
+        self::assertSame('changed', $graph->nodes['Acme\Demo\Model\Foo::other']['change']);
+    }
+
+    public function testChangedObserverDeclaration(): void
+    {
+        $this->write('app/code/Acme/Demo/etc/events.xml', '<config><event name="acme_foo_load"><observer name="l" instance="Acme\Demo\Observer\Log"/><observer name="again" instance="Acme\Demo\Observer\Log"/></event></config>');
+        $graph = $this->analyzer()->diff('HEAD');
+
+        self::assertCount(1, $this->changed($graph));
+        self::assertArrayHasKey('Acme\Demo\Observer\Log::execute', $graph->nodes);
+    }
+
+    public function testEventNameInACommentIsNotADispatch(): void
+    {
+        $this->replace('Model/Bar.php', '{ return $id; }', "{ // ->dispatch('acme_foo_load')\nreturn \$id; }");
+        self::assertArrayNotHasKey('Acme\Demo\Model\Bar::load', $this->analyzer()->symbol('Acme\Demo\Observer\Log::execute')->nodes);
+    }
+
+    public function testThisInAnAnonymousClass(): void
+    {
+        $this->replace('Model/Foo.php', 'public function other() { return 1; }',
+            'public function other() { return new class { public function load($i) { return 1; } public function x() { return $this->load(1); } }; }');
+        self::assertArrayNotHasKey('Acme\Demo\Model\Foo::other', $this->analyzer()->symbol('Acme\Demo\Model\Foo::load', 1)->nodes);
+    }
+
+    public function testDamagedIndexEntry(): void
+    {
+        mkdir("$this->root/var");
+        $expected = $this->analyzer()->symbol('Acme\Demo\Model\Foo::load')->toArray();
+        gc_collect_cycles();
+        $file = "$this->root/var/impact-graph/index";
+        $data = unserialize((string)gzinflate((string)file_get_contents($file)));
+        foreach ($data['entries'] as &$entry) {
+            $entry[1] = serialize([null]);
+        }
+        unset($entry);
+        file_put_contents($file, gzdeflate(serialize($data)));
+
+        self::assertEquals($expected, $this->analyzer()->symbol('Acme\Demo\Model\Foo::load')->toArray());
+    }
+
     public function testMcpServer(): void
     {
         $server = new McpServer($this->root);

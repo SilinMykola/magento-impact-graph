@@ -107,6 +107,10 @@ final class CallFinder
     {
         $receiver = preg_replace('/\\\\(Proxy|Interceptor)$/', '', $receiver);
         if ($this->classes->isA($receiver, $target)) {
+            if ($receiver !== $target && $this->classes->get($target)?->interface) {
+                // What changes for an interface, for example a plugin on it, changes for every class that implements it.
+                return ['via' => $receiver, 'certain' => true];
+            }
             // A subclass that overrides the method runs its own code.
             return $receiver === $target || $this->classes->declaring($receiver, $method)?->name === $target
                 || !$this->classes->declaring($target, $method)
@@ -134,16 +138,19 @@ final class CallFinder
     /** Does di.xml pass the target to every constructor parameter of the caller that has the receiver's type? */
     private function isGiven(string $caller, string $receiver, string $target, string $method): bool
     {
+        $constructor = $this->classes->declaring($caller, '__construct')?->methods['__construct']['params'] ?? [];
+        $sameType = array_unique(array_column(array_filter($constructor, static fn($param) => $param[0] === $receiver), 2));
         $hits = $matching = 0;
-        foreach ($this->given($caller) as $values) {
+        foreach ($this->given($caller) as $parameter => $values) {
+            if ($sameType && !in_array($parameter, $sameType, true)) {
+                continue;
+            }
             $values = array_filter($values, fn($value) => $this->classes->isA($value, $receiver));
             $matching += $values ? 1 : 0;
             $hits += array_filter($values, fn($value) => $this->classes->isA($value, $target)
                 && $this->classes->declaring($value, $method)?->name === $target) ? 1 : 0;
         }
-        $constructor = $this->classes->declaring($caller, '__construct')?->methods['__construct']['params'] ?? [];
-        $sameType = count(array_filter($constructor, static fn($param) => $param[0] === $receiver));
-        return $hits > 0 && $hits === $matching && $sameType <= $matching;
+        return $hits > 0 && $hits === $matching && count($sameType) <= $matching;
     }
 
     /** @return array<string, array<string, string>> constructor parameter => classes that di.xml passes to a class or to a virtual type of it */

@@ -47,14 +47,4 @@ final class ClassInfo
         return [$this->name, $this->line, $this->parents, $this->methods, $this->propertyTypes, $this->propertyAssigns,
             $this->extends, $this->interface];
     }
-
-    public function methodAt(int $line): ?string
-    {
-        foreach ($this->methods as $method) {
-            if ($line >= $method['start'] && $line <= $method['end']) {
-                return $method['name'];
-            }
-        }
-        return null;
-    }
 }

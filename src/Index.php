@@ -38,9 +38,19 @@ final class Index
             return null;
         }
         $classes = @unserialize($facts, ['allowed_classes' => false]);
-        return is_array($classes)
-            ? array_map(fn(array $class) => ClassInfo::fromArray($class, "{$this->project->root}/$path"), $classes)
-            : null;
+        try {
+            return is_array($classes)
+                ? array_map(fn(array $class) => ClassInfo::fromArray($class, $this->absolute($path)), $classes) : null;
+        } catch (\TypeError) {
+            // A damaged entry is read again from the source.
+            return null;
+        }
+    }
+
+    /** Files outside the project have an absolute path in the index. */
+    private function absolute(string $path): string
+    {
+        return str_starts_with($path, '/') ? $path : "{$this->project->root}/$path";
     }
 
     /** @param list<ClassInfo> $classes */
@@ -59,7 +69,7 @@ final class Index
         }
         $this->changed = false;
         foreach (array_keys($this->entries) as $path) {
-            if (!is_file("{$this->project->root}/$path")) {
+            if (!is_file($this->absolute($path))) {
                 unset($this->entries[$path]);
             }
         }

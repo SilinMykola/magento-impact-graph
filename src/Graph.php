@@ -23,7 +23,7 @@ final class Graph
     /** @var array|null see Checklist::build() */
     public ?array $check = null;
     public string $title = '';
-    /** "impact" or "module" */
+    /** "impact", "module" or "project" */
     public string $view = 'impact';
 
     /** @return bool true if the node is new */

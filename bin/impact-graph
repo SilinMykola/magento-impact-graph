@@ -2,7 +2,7 @@
 <?php
 declare(strict_types=1);
 
-use ImpactGraph\{Analyzer, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, TextRenderer};
+use ImpactGraph\{Analyzer, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, TextRenderer};
 
 foreach ([$_composer_autoload_path ?? '', __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
     if ($autoload && is_file($autoload)) {
@@ -14,8 +14,9 @@ ini_set('memory_limit', '2G');
 ini_set('display_errors', 'stderr');
 
 $usage = <<<'TXT'
-Draws a Magento 2 module, or what a change affects.
+Draws a Magento 2 project, a module, or what a change affects.
 
+  impact-graph project               a map of all enabled modules
   impact-graph module Vendor_Module [Folder]
                                      what starts the module, how its classes work together, what it needs
   impact-graph diff [base]           changes since the branch left "base" (default HEAD: uncommitted changes)
@@ -51,7 +52,7 @@ foreach (array_slice($argv, 1) as $argument) {
     }
 }
 $command = $arguments[0] ?? '';
-if (!in_array($command, ['module', 'diff', 'symbol', 'mcp'], true)
+if (!in_array($command, ['project', 'module', 'diff', 'symbol', 'mcp'], true)
     || (in_array($command, ['module', 'symbol'], true) && !isset($arguments[1]))
     || !in_array($options['format'], ['text', 'json', 'html'], true)
     || !in_array($options['editor'], ['phpstorm', 'none'], true)
@@ -68,6 +69,7 @@ try {
     $project = new Project(Project::detect($options['path']), $useIndex);
     $modules = new ModuleAnalyzer($project);
     $graph = match ($command) {
+        'project' => (new ProjectAnalyzer($project))->project(),
         'module' => $modules->module($arguments[1], $arguments[2] ?? null),
         'diff' => (new Analyzer($project))->diff($arguments[1] ?? 'HEAD', $depth),
         'symbol' => (new Analyzer($project))->symbol($arguments[1], $depth),
@@ -76,7 +78,11 @@ try {
         'json' => json_encode($graph->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
         'html' => (new HtmlRenderer())->render($graph, $options['editor'] === 'none' ? null : rtrim($options['editor-path'] ?? $project->root, '/'),
             $command === 'module' ? $modules->network($arguments[1]) : null),
-        default => ($command === 'module' ? new ModuleTextRenderer() : new TextRenderer())->render($graph),
+        default => (match ($command) {
+            'project' => new ProjectTextRenderer(),
+            'module' => new ModuleTextRenderer(),
+            default => new TextRenderer(),
+        })->render($graph),
     };
     if ($options['output'] === null) {
         echo $result;

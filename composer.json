@@ -1,8 +1,9 @@
 {
-    "name": "silinmykola/magento-impact-graph",
-    "description": "Graphs of a Magento 2 / Mage-OS module and of what a code change affects. CLI and MCP server.",
+    "name": "silin/magento-impact-graph",
+    "description": "See what a Magento 2 / Mage-OS change affects: graphs of a change, a module or a whole project. CLI, HTML and MCP server for AI agents.",
     "type": "library",
     "license": "MIT",
+    "keywords": ["magento2", "mage-os", "static-analysis", "dependency-graph", "impact-analysis", "code-review", "mcp", "dev"],
     "require": {
         "php": ">=8.2",
         "ext-dom": "*",
@@ -12,6 +13,7 @@
     "require-dev": { "phpunit/phpunit": "^11.0" },
     "autoload": { "psr-4": { "ImpactGraph\\": "src/" } },
     "autoload-dev": { "psr-4": { "ImpactGraph\\Tests\\": "tests/" } },
+    "scripts": { "test": "phpunit --no-configuration --fail-on-warning --display-warnings tests" },
     "bin": ["bin/impact-graph"],
     "config": { "sort-packages": true }
 }

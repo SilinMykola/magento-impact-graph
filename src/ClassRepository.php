@@ -110,4 +110,27 @@ final class ClassRepository
         }
         return null;
     }
+
+    /** @return array<string, int> classes named in code => first line */
+    public function references(ClassInfo $class): array
+    {
+        $found = array_fill_keys($class->parents, $class->line);
+        foreach ($class->methods as $method) {
+            foreach ($method['name'] === '__construct' ? $method['params'] : [] as [$type, $line]) {
+                $found[$type] ??= $line;
+            }
+            $found += $method['refs'];
+        }
+        $result = [];
+        foreach ($found as $name => $line) {
+            $name = preg_replace('/\\\\(Proxy|Interceptor)$/', '', $name);
+            if (str_ends_with($name, 'Factory') && !$this->get($name)) {
+                $name = substr($name, 0, -strlen('Factory'));
+            }
+            if ($name !== $class->name && !str_ends_with($name, 'Exception')) {
+                $result[$name] ??= $line;
+            }
+        }
+        return $result;
+    }
 }

@@ -12,6 +12,7 @@
   --interface: light-dark(#1d4ed8, #7aa7ff); --method: light-dark(#475569, #a3b0c4); --test: light-dark(#4d7c0f, #a3d14d); }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+#mapFilters { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; } #mapFilters[hidden] { display: none; }
 header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
 h1 { font-size: 16px; margin: 0; } #counts { color: var(--muted); }
 label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
@@ -34,7 +35,7 @@ aside h2 { font-size: 14px; margin: 18px 0 6px; } aside h2:first-child { margin-
 aside ul { margin: 0; padding-left: 18px; } aside li { margin-bottom: 6px; } code { font-size: 12px; color: var(--muted); }
 aside[hidden], #canvas[hidden], #net[hidden] { display: none; }
 button.tool, .views button { font: inherit; padding: 5px 11px; border: 1px solid var(--line); background: var(--bg); color: inherit; border-radius: 6px; cursor: pointer; }
-.views { display: inline-flex; } .views button { border-radius: 0; margin-left: -1px; } .views button:first-child { border-radius: 6px 0 0 6px; } .views button:last-child { border-radius: 0 6px 6px 0; }
+.views { display: inline-flex; } .views[hidden] { display: none; } .views button { border-radius: 0; margin-left: -1px; } .views button:first-child { border-radius: 6px 0 0 6px; } .views button:last-child { border-radius: 0 6px 6px 0; }
 .views button[aria-pressed=true] { background: var(--text); color: var(--bg); } #theme { margin-left: auto; }
 aside a { color: var(--interface); } .copy { font: inherit; font-size: 12px; margin-left: 6px; cursor: pointer; }
 details { color: var(--muted); font-size: 12px; } summary { cursor: pointer; }
@@ -53,6 +54,12 @@ pre { margin: 4px 0; padding: 7px 9px; background: var(--bg); border: 1px solid 
   <span class="views" role="group" aria-label="View"><button id="asLayers">Steps</button><button id="asNetwork">Network</button></span>
   <span id="filters"><label><input type="checkbox" id="tests" checked> Tests</label>
   <label><input type="checkbox" id="possible" checked> Possible links</label></span>
+  <span id="mapFilters" hidden><label><input type="checkbox" id="core"> Magento core</label>
+  <label><input type="checkbox" data-relation="uses" checked> Code</label>
+  <label><input type="checkbox" data-relation="plugin on" checked> Plugins</label>
+  <label><input type="checkbox" data-relation="preference for" checked> Preferences</label>
+  <label><input type="checkbox" data-relation="observes" checked> Observers</label>
+  <label><input type="checkbox" id="undeclared"> Only missing in composer.json</label></span>
   <button class="tool" id="theme">Light</button>
   <button class="tool" id="panel">Hide panel</button>
 </header>
@@ -64,7 +71,7 @@ const $ = id => document.getElementById(id), stage = $('stage');
 let NODE_W = 290, GAP_X = 100, network = false;
 const NODE_H = 66, GAP_Y = 14, TOP = 46, LEFT = 24;
 const COLORS = { plugin: 'plugin', event: 'event', observer: 'event', interface: 'interface', test: 'test', template: 'interface', target: 'plugin', route: 'changed', xml: 'test', module: 'interface', virtual: 'interface' };
-const MODULE = G.view === 'module';
+const PROJECT = G.view === 'project', MODULE = G.view === 'module' || PROJECT;
 const color = n => `var(--${n.level === 0 && !MODULE ? 'changed' : COLORS[n.kind] || 'method'})`;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 // The network view can have more detail: every class instead of folders.
@@ -77,12 +84,28 @@ function draw() {
   const seen = new Set(data().nodes.filter(n => n.level === 0 || MODULE).map(n => n.id));
   for (let grew = true; grew;) { grew = false; for (const e of links) if (seen.has(e.from) && !seen.has(e.to)) { seen.add(e.to); grew = true; } }
   const nodes = [...allowed.values()].filter(n => seen.has(n.id)), edges = links.filter(e => seen.has(e.from));
-  view = { nodes, edges };
+  view = PROJECT ? projectView() : { nodes, edges };
   $('canvas').hidden = network; $('net').toggleAttribute('hidden', !network);
   const starts = nodes.filter(n => !n.level).length, last = Math.max(0, ...nodes.map(n => n.level));
-  $('counts').textContent = MODULE && network ? `${nodes.length} dots, ${edges.length} links` : MODULE ? `${starts} starts, ${nodes.filter(n => n.level && n.level < last).length} boxes in the module, ${edges.length} links` : `${starts} changed, ${nodes.filter(n => n.level && n.kind !== 'test').length} affected, ${nodes.filter(n => n.kind === 'test').length} tests`;
+  $('counts').textContent = PROJECT ? `${view.nodes.length} of ${G.nodes.length} modules, ${view.edges.length} links` : MODULE && network ? `${nodes.length} dots, ${edges.length} links` : MODULE ? `${starts} starts, ${nodes.filter(n => n.level && n.level < last).length} boxes in the module, ${edges.length} links` : `${starts} changed, ${nodes.filter(n => n.level && n.kind !== 'test').length} affected, ${nodes.filter(n => n.kind === 'test').length} tests`;
   network ? drawNetwork() : drawSteps();
   pick(view.nodes.some(n => n.id === picked) ? picked : null);
+}
+
+// The map of a project: your modules with what they touch, all modules, or one module with its neighbours.
+let focus = null;
+function projectView() {
+  const wanted = new Set([...document.querySelectorAll('[data-relation]')].filter(b => b.checked).map(b => b.dataset.relation));
+  const links = G.edges.filter(e => wanted.has(e.relation) && (!$('undeclared').checked || e.undeclared));
+  const own = new Set(G.nodes.filter(n => n.kind === 'module').map(n => n.id)), seen = new Set(focus ? [focus] : $('undeclared').checked ? [] : own);
+  const all = !focus && $('core').checked && !$('undeclared').checked;
+  for (const e of links) for (const [a, b] of [[e.from, e.to], [e.to, e.from]]) if (focus ? a === focus : own.has(a) || $('undeclared').checked) { seen.add(a); seen.add(b); }
+  // One line for two modules, however many reasons tie them together.
+  const pairs = new Map();
+  for (const e of links) if ((all || seen.has(e.from)) && (all || seen.has(e.to)) && (all || focus || own.has(e.from) || own.has(e.to) || $('undeclared').checked)) {
+    const key = `${e.from}|${e.to}`; pairs.has(key) ? pairs.get(key).count += e.count : pairs.set(key, { from: e.from, to: e.to, count: e.count, certain: true, undeclared: false }); if (e.undeclared) pairs.get(key).undeclared = true;
+  }
+  return { nodes: G.nodes.filter(n => all || seen.has(n.id)), edges: [...pairs.values()] };
 }
 
 function drawSteps() {
@@ -138,7 +161,7 @@ function pick(id) {
   // A module is densely linked, so only the way to the box is followed to its end; what it uses is one step.
   if (picked) for (const [a, b] of [['from', 'to'], ['to', 'from']]) {
     const queue = [picked], done = new Set(queue);
-    while (queue.length) { const x = queue.pop(); for (const e of view.edges) if (e[a] === x) { lit.add(e); hit.add(e[b]); if (!done.has(e[b]) && !(MODULE && a === 'from')) { done.add(e[b]); queue.push(e[b]); } } }
+    while (queue.length) { const x = queue.pop(); for (const e of view.edges) if (e[a] === x) { lit.add(e); hit.add(e[b]); if (!done.has(e[b]) && !PROJECT && !(MODULE && a === 'from')) { done.add(e[b]); queue.push(e[b]); } } }
   }
   stage.classList.toggle('on', !!picked); 
   if (network) { light = picked ? { hit, lit } : null; paint(); }
@@ -150,11 +173,28 @@ function pick(id) {
 const url = x => `phpstorm://open?file=${encodeURIComponent(`${G.editorRoot}/${x.file}`)}&line=${x.line || 1}`;
 const open = x => { if (x.file && G.editorRoot) location.href = url(x); };
 const place = x => { if (!x.file) return ''; const text = `${x.file}:${x.line || 1}`; return el('code', {}, ' ', G.editorRoot ? el('a', { href: url(x), title: 'Open in PhpStorm', textContent: text }) : text); };
-const go = (id, text = id) => { const n = view.nodes.find(n => n.id === id); if (!n) return id; const a = el('a', { href: '#', title: id, textContent: text }); a.onclick = e => { e.preventDefault(); picked = null; pick(id); show(n); }; return a; };
+const go = (id, text = id) => { if (!view.nodes.some(n => n.id === id) && !(PROJECT && G.nodes.some(n => n.id === id))) return id; const a = el('a', { href: '#', title: id, textContent: text }); a.onclick = e => { e.preventDefault(); picked = null; reveal(id); pick(id); show(view.nodes.find(n => n.id === id)); }; return a; };
+// A module that the filters hide: show it with its neighbours.
+const reveal = id => { if (PROJECT && !view.nodes.some(n => n.id === id)) { focus = id; reset(); draw(); } };
 const show = n => network ? center(n) : n.card.scrollIntoView({ block: 'center', inline: 'center' });
 const name = id => id.replace(/^(needs|used by|event|controller|cli|xml|all|route|cron):/, '');
 const section = (title, items) => items.length ? [el('h2', { textContent: title }), el('ul', {}, ...items)] : [];
+const backButton = () => { const b = el('button', { className: 'tool', textContent: 'Back to the whole map' }); b.onclick = () => { focus = null; picked = null; $('search').value = ''; reset(); draw(); }; return b; };
+function moduleDetails(n) {
+  const button = (text, act) => { const b = el('button', { className: 'tool', textContent: text }); b.onclick = act; return b; };
+  const out = G.edges.filter(e => e.from === n.id), into = G.edges.filter(e => e.to === n.id), missing = out.filter(e => e.undeclared);
+  const row = (e, id) => el('li', {}, go(id), ` (${e.count})`, el('br'), e.note, place(e));
+  const titles = { uses: ['Its code uses', 'Used by the code of'], 'plugin on': ['Has plugins on', 'Plugins from'], 'preference for': ['Replaces classes of', 'Classes replaced by'], observes: ['Observes events of', 'Its events are observed by'] };
+  $('info').replaceChildren(el('h2', { textContent: n.id }), el('div', { textContent: n.entry.join(', ') }), el('div', {}, place(n)),
+    el('p', {}, focus === n.id ? backButton() : button('Only this module and its neighbours', () => { focus = n.id; reset(); draw(); })),
+    el('pre', { textContent: `vendor/bin/impact-graph module ${n.id} --format=html --output=${n.id}.html` }),
+    ...section('Used, but missing in composer.json', missing.map(e => row(e, e.to))),
+    ...conflicts(G.conflicts.filter(c => [c.winner, ...c.others].some(p => p.module === n.id))),
+    ...Object.entries(titles).flatMap(([relation, [a, b]]) => [...section(a, out.filter(e => e.relation === relation).map(e => row(e, e.to))), ...section(b, into.filter(e => e.relation === relation).map(e => row(e, e.from)))]));
+}
+const reset = () => G.nodes.forEach(n => { n.x = undefined; });
 function details(n) {
+  if (PROJECT) return moduleDetails(n);
   const row = (e, other, verb) => el('li', {}, `${verb} ${other}`, el('br'), [e.note, e.via && `through ${e.via}`, !e.certain && 'possible, not certain'].filter(Boolean).join('; '), place(e));
   $('info').replaceChildren(el('h2', { textContent: name(n.id) }), el('div', {}, place(n)),
     ...order(n), ...conflicts(G.conflicts.filter(c => [c.for, c.winner.type, ...c.others.map(o => o.type)].some(t => n.id === t || n.id.startsWith(t + '::')))),
@@ -190,7 +230,10 @@ const STARTS = { route: 'Routes, cron, commands', event: 'Events', xml: 'Layout 
 const net = $('net'), pen = net.getContext('2d'), hiddenGroups = new Set();
 let groups = new Map(), cam = { x: 0, y: 0, k: 1 }, heat = 0, frame = 0, light = null, over = null, held = null, follow = true, springs = [];
 
+const FAMILIES = new Map();
+if (PROJECT) for (const n of G.nodes) if (n.kind === 'core') { const f = n.id.replace(/^Magento_/, '').match(/^(ReCaptcha|[A-Z]+[a-z]*)/)?.[0] || n.id; n.family = f; FAMILIES.set(f, (FAMILIES.get(f) || 0) + 1); }
 function groupOf(n) {
+  if (PROJECT) return n.kind === 'module' ? n.context : FAMILIES.get(n.family) > 5 ? `Magento ${n.family}*` : 'Magento, other';
   if (!MODULE) return KINDS[n.level === 0 ? 'changed' : COLORS[n.kind] || 'method'][0];
   if (n.id.startsWith('needs:')) return 'Other modules';
   if (n.level === 0 || n.kind === 'event') return STARTS[n.kind] || STARTS.interface;
@@ -268,12 +311,12 @@ function paint() {
   const crowd = Math.max(.35, Math.min(1, 260 / springs.length)); pen.lineCap = 'round';
   for (const { a, b, e } of springs) {
     const on = lit?.has(e), dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, mx = (a.x + b.x) / 2 - dy * .1, my = (a.y + b.y) / 2 + dx * .1;
-    pen.globalAlpha = hit ? (on ? .95 : .05) : (dark ? .62 : .7) * crowd; pen.strokeStyle = pen.fillStyle = groups.get(a.group).color; pen.lineWidth = (on ? 2.4 : 1.5) / Math.max(.6, Math.min(k, 1.4));
-    pen.setLineDash(e.certain ? [] : [6, 5]); pen.beginPath(); pen.moveTo(a.x, a.y); pen.quadraticCurveTo(mx, my, b.x, b.y); pen.stroke();
+    pen.globalAlpha = hit ? (on ? .95 : .05) : (dark ? .62 : .7) * crowd; pen.strokeStyle = pen.fillStyle = groups.get(a.group).color; pen.lineWidth = ((on ? 2.4 : 1.5) + (PROJECT ? Math.min(3, Math.log2(e.count) * .4) : 0)) / Math.max(.6, Math.min(k, 1.4));
+    if (e.undeclared) { pen.strokeStyle = pen.fillStyle = '#ff5c5c'; } pen.setLineDash(e.certain ? [] : [6, 5]); pen.beginPath(); pen.moveTo(a.x, a.y); pen.quadraticCurveTo(mx, my, b.x, b.y); pen.stroke();
     if (l > a.r + b.r + 14 && (k > .45 || on)) { const t = Math.atan2(b.y - my, b.x - mx), x = b.x - Math.cos(t) * (b.r + 2), y = b.y - Math.sin(t) * (b.r + 2), s = on ? 9 : 6.5; pen.beginPath(); pen.moveTo(x, y); pen.lineTo(x - s * Math.cos(t - .42), y - s * Math.sin(t - .42)); pen.lineTo(x - s * Math.cos(t + .42), y - s * Math.sin(t + .42)); pen.fill(); }
   }
   pen.setLineDash([]);
-  const isChanged = n => !MODULE && n.level === 0;
+  const isChanged = n => PROJECT ? n.kind === 'module' : !MODULE && n.level === 0;
   for (const n of nodes) {
     const c = groups.get(n.group).color, on = !hit || hit.has(n.id); pen.fillStyle = c;
     const ring = (r, alpha) => { pen.globalAlpha = alpha; pen.beginPath(); pen.arc(n.x, n.y, r, 0, 6.284); pen.fill(); };
@@ -325,22 +368,29 @@ function groupLegend() {
 
 function overview() {
   const legend = MODULE ? [['changed', 'Route, cron job, command'], ['event', 'Event or observer'], ['plugin', 'Plugin or its target'], ['test', 'Layout, UI component, XML'], ['interface', 'Interface, virtual type, another module'], ['method', 'Class']] : [['changed', 'Changed code'], ['method', 'Method'], ['plugin', 'Plugin'], ['event', 'Event or observer'], ['interface', 'Interface or template'], ['test', 'Test']];
-  $('info').replaceChildren(...(network && MODULE ? [el('h2', { textContent: 'Groups' }), groupLegend()] : []), ...check(), ...conflicts(G.conflicts), ...section('Order of several plugins', data().pluginOrder.map(o => el('li', {}, view.nodes.some(n => n.id === o.node) && o.node !== o.method ? `${o.method.split('::')[1]}() of ` : '', go(o.node)))), el('h2', { textContent: 'How to read this' }),
+  $('info').replaceChildren(...(focus ? [backButton()] : []), ...(network && MODULE ? [el('h2', { textContent: 'Groups' }), groupLegend()] : []), ...check(), ...conflicts(PROJECT && !$('core').checked ? G.conflicts.filter(c => [c.winner, ...c.others].some(p => !p.module.startsWith('Magento_'))) : G.conflicts), ...section('Order of several plugins', data().pluginOrder.map(o => el('li', {}, view.nodes.some(n => n.id === o.node) && o.node !== o.method ? `${o.method.split('::')[1]}() of ` : '', go(o.node)))), el('h2', { textContent: 'How to read this' }),
+    ...(PROJECT ? [el('div', { textContent: 'Every dot is a module. An arrow goes to the module that it uses, changes by a plugin or a preference, or observes. A red line: the code uses a module that composer.json does not name. White rings: modules that are not from Magento. At first you see these and what they touch; turn on Magento core to see everything.' })] : []),
     el('div', { textContent: network ? 'Bigger dots have more links. Point at a dot to see its neighbours, select it to see its path. Drag a dot and its neighbours follow. Select a group in the list to hide it.' : MODULE ? 'On the left is everything that makes Magento run the module. Its classes follow in the order they are reached. On the right are the modules it needs and the events it dispatches. Select a box to see its path.' : 'The change is on the left. Its effects spread to the right. Select a box to see its path. Dashed lines are possible, not certain.' }),
     el('div', { textContent: `${network ? 'Drag the background to move, scroll to zoom. ' : ''}${G.editorRoot ? 'Double-click to open the file in PhpStorm.' : ''}` }),
     network ? (MODULE ? '' : groupLegend()) : el('ul', { className: 'legend' }, ...legend.map(([c, t]) => { const i = el('i'); i.style.cssText = `--c:var(--${c})`; return el('li', {}, i, t); })),
     ...section('Notes', data().warnings.map(t => el('li', { textContent: t }))),
     ...section(MODULE ? 'Classes without found links' : 'Changed files without symbols', data().skipped.map(t => el('li', { textContent: t }))));
 }
-$('filters').hidden = MODULE;
+$('filters').hidden = MODULE; $('mapFilters').hidden = !PROJECT; document.querySelector('.views').hidden = PROJECT;
+if (PROJECT) { $('search').placeholder = 'Find a module'; $('search').setAttribute('list', 'modules'); document.body.append(el('datalist', { id: 'modules' }, ...G.nodes.map(n => el('option', { value: n.id })))); $('core').checked = !G.nodes.some(n => n.kind === 'module'); document.querySelectorAll('#mapFilters input').forEach(b => b.onchange = () => { focus = null; reset(); draw(); }); }
 stage.classList.toggle('module', MODULE);
 $('tests').onchange = $('possible').onchange = draw;
-$('search').oninput = e => { const q = e.target.value.trim().toLowerCase(), n = q && view.nodes.find(n => n.id.toLowerCase().includes(q)); picked = null; pick(n ? n.id : null); n && show(n); };
+const find = (list, q) => list.filter(n => n.id.toLowerCase().includes(q)).sort((a, b) => a.id.length - b.id.length)[0];
+const search = sure => { const q = $('search').value.trim().toLowerCase(), hidden = PROJECT && G.nodes.find(n => n.id.toLowerCase() === q);
+  // Do not jump to a hidden module while its name is being typed: wait for the whole name or Enter.
+  const n = q && (view.nodes.find(n => n.id.toLowerCase() === q) || hidden || find(view.nodes, q) || sure && PROJECT && find(G.nodes, q)); picked = null;
+  if (!n) { pick(null); return; } reveal(n.id); picked = null; pick(n.id); show(view.nodes.find(m => m.id === n.id)); };
+$('search').oninput = () => search(false); $('search').onkeydown = e => { if (e.key === 'Enter') search(true); };
 const setView = on => { network = on; $('asLayers').setAttribute('aria-pressed', !on); $('asNetwork').setAttribute('aria-pressed', on); theme(); draw(); };
 $('asLayers').onclick = () => setView(false); $('asNetwork').onclick = () => setView(true);
 $('panel').onclick = () => { $('info').hidden = !$('info').hidden; $('panel').textContent = $('info').hidden ? 'Show panel' : 'Hide panel'; draw(); };
 let resized; window.onresize = () => { clearTimeout(resized); resized = setTimeout(draw, 150); };
-setView(false);
+setView(PROJECT);
 </script>
 </body>
 </html>

@@ -317,7 +317,7 @@ final class ModuleAnalyzer
                     continue;
                 }
                 $module = $this->moduleOf($class->name);
-                foreach ($this->references($class) as $name => $line) {
+                foreach ($this->classes->references($class) as $name => $line) {
                     if (isset($this->own[$name])) {
                         $this->start("used by:$module", 'module', $module, 'another module', $name, 'uses',
                             ['file' => $relative, 'line' => $line]);
@@ -333,7 +333,7 @@ final class ModuleAnalyzer
         $framework = [];
         foreach ($this->own as $name => $class) {
             $file = $this->project->relative($class->file);
-            foreach ($this->references($class) as $used => $line) {
+            foreach ($this->classes->references($class) as $used => $line) {
                 $place = ['file' => $file, 'line' => $line];
                 if (isset($this->own[$used])) {
                     $this->link($name, $used, 'uses', $place);
@@ -466,29 +466,6 @@ final class ModuleAnalyzer
         }
         $graph->nodes = array_intersect_key($graph->nodes, $keep);
         $graph->edges = array_filter($graph->edges, static fn($e) => in_array($e['from'], $inside, true) || in_array($e['to'], $inside, true));
-    }
-
-    /** @return array<string, int> classes named in code => first line */
-    private function references(ClassInfo $class): array
-    {
-        $found = array_fill_keys($class->parents, $class->line);
-        foreach ($class->methods as $method) {
-            foreach ($method['name'] === '__construct' ? $method['params'] : [] as [$type, $line]) {
-                $found[$type] ??= $line;
-            }
-            $found += $method['refs'];
-        }
-        $result = [];
-        foreach ($found as $name => $line) {
-            $name = preg_replace('/\\\\(Proxy|Interceptor)$/', '', $name);
-            if (str_ends_with($name, 'Factory') && !$this->classes->get($name)) {
-                $name = substr($name, 0, -strlen('Factory'));
-            }
-            if ($name !== $class->name && !str_ends_with($name, 'Exception')) {
-                $result[$name] ??= $line;
-            }
-        }
-        return $result;
     }
 
     private function start(string $id, string $kind, string $label, string $context, string $class, string $relation, array $place, ?string $note = null): void

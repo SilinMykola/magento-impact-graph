@@ -62,12 +62,17 @@ final class McpServer
             $graph = match ($tool) {
                 'magento_impact_of_diff' => $analyzer->diff((string)($arguments['base'] ?? 'HEAD'), $depth),
                 'magento_impact_of_symbol' => $analyzer->symbol((string)($arguments['symbol'] ?? ''), $depth),
+                'magento_project_map' => (new ProjectAnalyzer($project))->project(),
                 'magento_module_graph' => (new ModuleAnalyzer($project))
                     ->module((string)($arguments['module'] ?? ''), isset($arguments['folder']) ? (string)$arguments['folder'] : null),
                 default => throw new \InvalidArgumentException("Unknown tool: $tool"),
             };
             $text = ($arguments['format'] ?? 'text') === 'json'
-                ? json_encode($graph->toArray(), JSON_UNESCAPED_SLASHES) : ($graph->view === 'module' ? new ModuleTextRenderer() : new TextRenderer())->render($graph);
+                ? json_encode($graph->toArray(), JSON_UNESCAPED_SLASHES) : (match ($graph->view) {
+                    'project' => new ProjectTextRenderer(),
+                    'module' => new ModuleTextRenderer(),
+                    default => new TextRenderer(),
+                })->render($graph);
             return ['content' => [['type' => 'text', 'text' => $text]]];
         } catch (\Throwable $e) {
             return ['content' => [['type' => 'text', 'text' => $e->getMessage()]], 'isError' => true];
@@ -86,6 +91,9 @@ final class McpServer
             'inputSchema' => ['type' => 'object', 'properties' => $own + $common, 'required' => $required],
         ];
         return [
+            $tool('magento_project_map', 'All enabled modules of a Magento 2 project that are not from Magento: which modules they use, '
+                . 'put plugins on, replace by preferences or observe. Also preference conflicts and dependencies missing in composer.json. '
+                . 'Use it first in a project that you do not know.', [], []),
             $tool('magento_module_graph', 'How a Magento 2 module is built: events, plugins, routes, cron and layout that start it, '
                 . 'links between its classes, and the modules it needs. Use it to get to know a module.',
                 ['module' => ['type' => 'string', 'description' => 'Vendor_Module'],

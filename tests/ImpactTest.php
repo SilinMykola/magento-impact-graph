@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace ImpactGraph\Tests;
 
-use ImpactGraph\{Analyzer, Graph, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, TextRenderer};
+use ImpactGraph\{Analyzer, Graph, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, TextRenderer};
 use PHPUnit\Framework\TestCase;
 
 final class ImpactTest extends TestCase
@@ -213,6 +213,29 @@ XML,
         $module($this->root, 'Nope');
     }
 
+    public function testProjectMap(): void
+    {
+        $this->write('app/code/Acme/Demo/composer.json', '{"name": "acme/demo", "require": {}}');
+        $this->write('app/code/Acme/Other/composer.json', '{"name": "acme/other", "require": {"acme/demo": "*"}}');
+        $this->write('app/code/Acme/Other/etc/di.xml', '<config><type name="Acme\Demo\Model\Foo"><plugin name="x" type="Acme\Demo\Plugin\FooPlugin"/></type>'
+            . '<preference for="Acme\Demo\Api\FooInterface" type="Acme\Demo\Model\Bar"/></config>');
+        $this->write('app/code/Acme/Other/etc/events.xml', '<config><event name="acme_foo_load"><observer name="o" instance="Acme\Demo\Observer\Log"/></event></config>');
+        $graph = (new ProjectAnalyzer(new Project($this->root)))->project();
+
+        self::assertSame(['Acme_Demo', 'Acme_Other'], array_keys($graph->nodes));
+        foreach (['uses', 'plugin on', 'preference for', 'observes'] as $relation) {
+            $this->assertEdge($graph, 'Acme_Other', $relation, 'Acme_Demo');
+        }
+        self::assertFalse($graph->edges['Acme_Other|Acme_Demo|uses']['undeclared']);
+        self::assertTrue($graph->edges['Acme_Demo|Acme_Other|uses']['undeclared']);
+        $text = (new ProjectTextRenderer())->render($graph);
+        self::assertStringContainsString("not named in composer.json\n- Acme_Demo: Acme_Other", $text);
+        self::assertStringContainsString('Acme_Other, loaded last', str_replace('Bar from ', '', preg_replace('/ \([^)]*\)/', '', $text)));
+
+        $this->write('app/etc/config.php', "<?php\nreturn ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => 0]];");
+        self::assertSame(['Acme_Demo'], array_keys((new ProjectAnalyzer(new Project($this->root)))->project()->nodes));
+    }
+
     public function testNetworkShowsEveryClassOfALargeModule(): void
     {
         $modules = new ModuleAnalyzer(new Project($this->root));
@@ -398,7 +421,7 @@ XML,
 
         self::assertSame('2025-06-18', $call('initialize', ['protocolVersion' => '2025-06-18'])['result']['protocolVersion']);
         self::assertNull($server->handle(['jsonrpc' => '2.0', 'method' => 'notifications/initialized']));
-        self::assertCount(3, $call('tools/list')['result']['tools']);
+        self::assertCount(4, $call('tools/list')['result']['tools']);
         self::assertSame(-32601, $call('nope')['error']['code']);
         self::assertSame(-32700, $server->handle(null)['error']['code']);
 

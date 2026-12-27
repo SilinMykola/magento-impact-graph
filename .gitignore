@@ -1,0 +1,4 @@
+/vendor/
+/.phpunit.cache/
+/impact.html
+/impact.json

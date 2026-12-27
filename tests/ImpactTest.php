@@ -213,6 +213,25 @@ XML,
         $module($this->root, 'Nope');
     }
 
+    public function testNetworkShowsEveryClassOfALargeModule(): void
+    {
+        $modules = new ModuleAnalyzer(new Project($this->root));
+        $modules->module('Acme_Demo');
+        self::assertNull($modules->network('Acme_Demo'));
+
+        for ($i = 0; $i <= ModuleAnalyzer::CLASS_LIMIT; $i++) {
+            $this->write("app/code/Acme/Demo/Model/Many/C$i.php", "<?php\nnamespace Acme\Demo\Model\Many; class C$i { public function a() { return new \Acme\Demo\Model\Bar(); } }");
+        }
+        $modules = new ModuleAnalyzer(new Project($this->root));
+        $grouped = $modules->module('Acme_Demo');
+        $network = $modules->network('Acme_Demo');
+
+        self::assertArrayHasKey('Acme\Demo\Model\Many\C7', $network->nodes);
+        self::assertArrayNotHasKey('Acme\Demo\Model\Many\*', $network->nodes);
+        self::assertArrayHasKey('Acme\Demo\Model\Many\*', $grouped->nodes);
+        self::assertStringContainsString('Many\\\\C7', (new HtmlRenderer())->render($grouped, null, $network));
+    }
+
     public function testVirtualTypesAndArguments(): void
     {
         $this->virtualTypes();

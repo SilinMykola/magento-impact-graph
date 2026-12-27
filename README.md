@@ -47,7 +47,7 @@ For a change and for a module:
 
 Disabled modules are left out of the wiring.
 
-The HTML page has two views: **Steps**, from the cause to its effects, and **Network**, a map of all links. Select a box to see its details, double-click it to open the file in PhpStorm.
+The HTML page has two views: **Steps**, from the cause to its effects, and **Network**, a live map. In the network of a module every class is a dot (up to 1200 classes), coloured by folder; bigger dots have more links. Drag a dot and its neighbours follow, point at it to see its neighbours, select a group to hide it. In both views, select an item to see its details and double-click it to open the file in PhpStorm.
 
 ## Index
 

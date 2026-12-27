@@ -66,14 +66,16 @@ try {
     }
     $depth = max(1, (int)$options['depth']);
     $project = new Project(Project::detect($options['path']), $useIndex);
+    $modules = new ModuleAnalyzer($project);
     $graph = match ($command) {
-        'module' => (new ModuleAnalyzer($project))->module($arguments[1], $arguments[2] ?? null),
+        'module' => $modules->module($arguments[1], $arguments[2] ?? null),
         'diff' => (new Analyzer($project))->diff($arguments[1] ?? 'HEAD', $depth),
         'symbol' => (new Analyzer($project))->symbol($arguments[1], $depth),
     };
     $result = match ($options['format']) {
         'json' => json_encode($graph->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
-        'html' => (new HtmlRenderer())->render($graph, $options['editor'] === 'none' ? null : rtrim($options['editor-path'] ?? $project->root, '/')),
+        'html' => (new HtmlRenderer())->render($graph, $options['editor'] === 'none' ? null : rtrim($options['editor-path'] ?? $project->root, '/'),
+            $command === 'module' ? $modules->network($arguments[1]) : null),
         default => ($command === 'module' ? new ModuleTextRenderer() : new TextRenderer())->render($graph),
     };
     if ($options['output'] === null) {

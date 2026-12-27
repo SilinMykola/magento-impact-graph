@@ -8,6 +8,8 @@ final class ModuleAnalyzer
 {
     /** Bigger modules are drawn by folder. */
     public const CLASS_LIMIT = 80;
+    /** The network view draws every class up to this number. */
+    public const NETWORK_LIMIT = 1200;
     private const MAX_STEPS = 4;
     private const XML_KINDS = ['routes', 'module', 'acl'];
 
@@ -23,6 +25,7 @@ final class ModuleAnalyzer
     private array $nodeOf = [];
     /** Draw by folder, and starts by kind */
     private bool $grouped = false;
+    private bool $everyClass = false;
     /** @var array<string, array<string, true>> */
     private array $groupedStarts = [];
     /** @var array<string, true>|null */
@@ -31,6 +34,20 @@ final class ModuleAnalyzer
     public function __construct(private readonly Project $project)
     {
         $this->classes = new ClassRepository($project);
+    }
+
+    /** Every class one by one, for the network view. Null if the module graph shows them already. */
+    public function network(string $module): ?Graph
+    {
+        if (!$this->grouped || count($this->own) > self::NETWORK_LIMIT) {
+            return null;
+        }
+        $this->everyClass = true;
+        try {
+            return $this->module($module);
+        } finally {
+            $this->everyClass = false;
+        }
     }
 
     /** @param string|null $folder draw the classes of this folder one by one, for example "Model/Product" */
@@ -74,7 +91,7 @@ final class ModuleAnalyzer
 
     private function group(?string $folder): void
     {
-        $large = count($this->own) > self::CLASS_LIMIT;
+        $large = !$this->everyClass && count($this->own) > self::CLASS_LIMIT;
         $this->grouped = $large && !$folder;
         $this->groupedStarts = [];
         $wanted = $folder ? $this->prefix . trim(strtr($folder, '/', '\\'), '\\') . '\\' : null;

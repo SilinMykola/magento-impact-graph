@@ -6,6 +6,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![PHP 8.2+](https://img.shields.io/badge/php-8.2%2B-777bb4.svg)](composer.json)
 
+![The map of a Magento 2.4.9 project: the modules that are not from Magento, then all 384 modules](docs/project.gif)
+
 | Graph | Question it answers |
 |---|---|
 | [`diff`](#a-change) | What does my branch or pull request affect, and which tests should I run? |
@@ -52,7 +54,7 @@ impact-graph module Magento_Wishlist --format=html --output=wishlist.html
 impact-graph module Magento_Catalog Model/Product                     # one folder of a large module
 ```
 
-![The network of Magento_Wishlist: every class is a dot, coloured by folder](docs/module.png)
+![Dragging a class in the network of Magento_Wishlist: its neighbours follow](docs/module.gif)
 
 On the left is everything that makes Magento run the module: events, plugins, routes, cron, GraphQL, layout. Its classes follow, then the modules it needs.
 
@@ -61,8 +63,6 @@ On the left is everything that makes Magento run the module: events, plugins, ro
 ```bash
 impact-graph project --format=html --output=project.html
 ```
-
-![The map of a Magento 2.4.9 project with 384 modules](docs/project.png)
 
 Every enabled module is a dot. The map opens with the modules that are not from Magento and what they touch; turn on *Magento core* to see everything. You can search, filter by kind of link (code, plugins, preferences, observers, DI arguments), or keep only one module with its neighbours. Red lines are dependencies that the code has and `composer.json` does not name.
 

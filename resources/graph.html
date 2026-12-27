@@ -176,24 +176,23 @@ const open = x => { if (x.file && G.editorRoot) location.href = url(x); };
 const place = x => { if (!x.file) return ''; const text = `${x.file}:${x.line || 1}`; return el('code', {}, ' ', G.editorRoot ? el('a', { href: url(x), title: 'Open in PhpStorm', textContent: text }) : text); };
 const go = (id, text = id) => { if (!view.nodes.some(n => n.id === id) && !(PROJECT && G.nodes.some(n => n.id === id))) return id; const a = el('a', { href: '#', title: id, textContent: text }); a.onclick = e => { e.preventDefault(); picked = null; reveal(id); pick(id); show(view.nodes.find(n => n.id === id)); }; return a; };
 // A module that the filters hide: show it with its neighbours.
-const reveal = id => { if (PROJECT && !view.nodes.some(n => n.id === id)) { focus = id; reset(); draw(); } };
+const reveal = id => { if (PROJECT && !view.nodes.some(n => n.id === id)) { focus = id; draw(); } };
 const show = n => network ? center(n) : n.card.scrollIntoView({ block: 'center', inline: 'center' });
 const name = id => id.replace(/^(needs|used by|event|controller|cli|xml|all|route|cron):/, '');
 const section = (title, items) => items.length ? [el('h2', { textContent: title }), el('ul', {}, ...items)] : [];
-const backButton = () => { const b = el('button', { className: 'tool', textContent: 'Back to the whole map' }); b.onclick = () => { focus = null; picked = null; $('search').value = ''; reset(); draw(); }; return b; };
+const backButton = () => { const b = el('button', { className: 'tool', textContent: 'Back to the whole map' }); b.onclick = () => { focus = null; picked = null; $('search').value = ''; draw(); }; return b; };
 function moduleDetails(n) {
   const button = (text, act) => { const b = el('button', { className: 'tool', textContent: text }); b.onclick = act; return b; };
   const out = G.edges.filter(e => e.from === n.id), into = G.edges.filter(e => e.to === n.id), missing = out.filter(e => e.undeclared);
   const row = (e, id) => el('li', {}, go(id), ` (${e.count})`, el('br'), e.note, place(e));
   const titles = { uses: ['Its code uses', 'Used by the code of'], 'plugin on': ['Has plugins on', 'Plugins from'], 'preference for': ['Replaces classes of', 'Classes replaced by'], configures: ['Passes arguments in di.xml to, or takes them from', 'Configured by the di.xml of'], observes: ['Observes events of', 'Its events are observed by'] };
   $('info').replaceChildren(el('h2', { textContent: n.id }), el('div', { textContent: n.entry.join(', ') }), el('div', {}, place(n)),
-    el('p', {}, focus === n.id ? backButton() : button('Only this module and its neighbours', () => { focus = n.id; reset(); draw(); })),
+    el('p', {}, focus === n.id ? backButton() : button('Only this module and its neighbours', () => { focus = n.id; draw(); })),
     el('pre', { textContent: `vendor/bin/impact-graph module ${n.id} --format=html --output=${n.id}.html` }),
     ...section('Used, but missing in composer.json', missing.map(e => row(e, e.to))),
     ...conflicts(G.conflicts.filter(c => [c.winner, ...c.others].some(p => p.module === n.id))),
     ...Object.entries(titles).flatMap(([relation, [a, b]]) => [...section(a, out.filter(e => e.relation === relation).map(e => row(e, e.to))), ...section(b, into.filter(e => e.relation === relation).map(e => row(e, e.from)))]));
 }
-const reset = () => G.nodes.forEach(n => { n.x = undefined; });
 function details(n) {
   if (PROJECT) return moduleDetails(n);
   const row = (e, other, verb) => el('li', {}, `${verb} ${other}`, el('br'), [e.note, e.via && `through ${e.via}`, !e.certain && 'possible, not certain'].filter(Boolean).join('; '), place(e));
@@ -229,7 +228,7 @@ const HUES = ['#4e9bff', '#ff9f40', '#ff6b6b', '#4fd1c5', '#7ed957', '#ffd84d', 
 const KINDS = { changed: ['Changed code', '#ff8a3d'], method: ['Method', '#4e9bff'], plugin: ['Plugin', '#c77dff'], event: ['Event or observer', '#2dd4bf'], interface: ['Interface or template', '#ffd84d'], test: ['Test', '#7ed957'] };
 const STARTS = { route: 'Routes, cron, commands', event: 'Events', xml: 'Layout and other XML', target: 'Code its plugins change', plugin: 'Plugins of other modules', module: 'Other modules', interface: 'Interfaces and DI arguments' };
 const net = $('net'), pen = net.getContext('2d'), hiddenGroups = new Set();
-let groups = new Map(), cam = { x: 0, y: 0, k: 1 }, heat = 0, frame = 0, light = null, over = null, held = null, follow = true, springs = [];
+let groups = new Map(), cam = { x: 0, y: 0, k: 1 }, heat = 0, frame = 0, light = null, over = null, held = null, follow = true, springs = [], onScreen = new Set();
 
 const FAMILIES = new Map();
 if (PROJECT) for (const n of G.nodes) if (n.kind === 'core') { const f = n.id.replace(/^Magento_/, '').match(/^(ReCaptcha|[A-Z]+[a-z]*)/)?.[0] || n.id; n.family = f; FAMILIES.set(f, (FAMILIES.get(f) || 0) + 1); }
@@ -252,16 +251,23 @@ function drawNetwork() {
   nodes.forEach(n => n.links = 0);
   springs = edges.map(e => { const a = byId.get(e.from), b = byId.get(e.to); a.links++; b.links++; return { a, b, e }; });
   // The same start positions every time, so a graph always looks the same.
-  const names = [...groups.keys()], fresh = nodes.some(n => n.x === undefined);
+  const names = [...groups.keys()], known = nodes.filter(n => n.x !== undefined && onScreen.has(n.id)), first = !known.length;
+  // New dots come out of a neighbour that is already there, so you can see what a filter adds.
+  if (!first) {
+    const there = new Set(known.map(n => n.id)), near = new Map();
+    for (const { a, b } of springs) { if (there.has(a.id)) near.set(b.id, near.get(b.id) || a); if (there.has(b.id)) near.set(a.id, near.get(a.id) || b); }
+    nodes.forEach((n, i) => { if (there.has(n.id)) return; const from = near.get(n.id) || { x: 0, y: 0 }; n.x = from.x + 30 * Math.cos(i * 2.4); n.y = from.y + 30 * Math.sin(i * 2.4); n.age = 0; });
+  } else nodes.forEach(n => { n.age = 99; });
+  onScreen = new Set(nodes.map(n => n.id));
   nodes.forEach((n, i) => {
     n.r = 5 + Math.min(24, 2.5 * Math.sqrt(n.links)); n.vx = n.vy = 0;
     if (n.x === undefined) { const g = names.indexOf(n.group) / names.length * 6.283, far = 14 * Math.sqrt(nodes.length), r = 9 * Math.sqrt(i + 1); n.x = far * Math.cos(g) + r * Math.cos(i * 2.4); n.y = far * Math.sin(g) + r * Math.sin(i * 2.4); }
   });
-  heat = fresh ? 1 : .4; follow = true;
+  heat = first || nodes.some(n => !n.age) ? 1 : .6; follow = true;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches, until = performance.now() + (still ? 4000 : 500);
-  for (let i = 0; i < (still ? 400 : 110) && performance.now() < until; i++) tick();
+  for (let i = 0; i < (still ? 400 : first ? 110 : 0) && performance.now() < until; i++) tick();
   if (still) heat = 0;
-  resize(); fit(1); wake();
+  resize(); fit(first ? 1 : .1); wake();
 }
 function tick() {
   const { nodes } = view, middle = new Map(), charge = MODULE ? 1 : 2.4;
@@ -283,7 +289,7 @@ function tick() {
       a.vx += dx * (f * (170 + 16 * b.r) + push); a.vy += dy * (f * (170 + 16 * b.r) + push); b.vx -= dx * (f * (170 + 16 * a.r) + push); b.vy -= dy * (f * (170 + 16 * a.r) + push);
     }
   }
-  for (const n of nodes) { if (n === held) { n.vx = n.vy = 0; continue; } n.vx = Math.max(-40, Math.min(40, n.vx * .6)); n.vy = Math.max(-40, Math.min(40, n.vy * .6)); n.x += n.vx; n.y += n.vy; }
+  for (const n of nodes) { n.age++; if (n === held) { n.vx = n.vy = 0; continue; } n.vx = Math.max(-40, Math.min(40, n.vx * .6)); n.vy = Math.max(-40, Math.min(40, n.vy * .6)); n.x += n.vx; n.y += n.vy; }
 }
 function wake() { frame ||= requestAnimationFrame(step); }
 function step() {
@@ -319,8 +325,8 @@ function paint() {
   pen.setLineDash([]);
   const isChanged = n => PROJECT ? n.kind === 'module' : !MODULE && n.level === 0;
   for (const n of nodes) {
-    const c = groups.get(n.group).color, on = !hit || hit.has(n.id); pen.fillStyle = c;
-    const ring = (r, alpha) => { pen.globalAlpha = alpha; pen.beginPath(); pen.arc(n.x, n.y, r, 0, 6.284); pen.fill(); };
+    const c = groups.get(n.group).color, on = !hit || hit.has(n.id), grown = Math.min(1, n.age / 24); pen.fillStyle = c;
+    const ring = (r, alpha) => { pen.globalAlpha = alpha; pen.beginPath(); pen.arc(n.x, n.y, r * grown, 0, 6.284); pen.fill(); };
     if (on) { ring(n.r * 1.9 + 3, dark ? .09 : .1); ring(n.r * 1.4 + 2, dark ? .15 : .14); }
     ring(n.r, on ? 1 : .14);
     if (on && (n.id === picked || n === over || isChanged(n))) { pen.globalAlpha = 1; pen.lineWidth = 2.2 / Math.min(1, k); pen.strokeStyle = dark ? '#fff' : '#1c2230'; pen.beginPath(); pen.arc(n.x, n.y, n.r + 2, 0, 6.284); pen.stroke(); }
@@ -378,7 +384,7 @@ function overview() {
     ...section(MODULE ? 'Classes without found links' : 'Changed files without symbols', data().skipped.map(t => el('li', { textContent: t }))));
 }
 $('filters').hidden = MODULE; $('mapFilters').hidden = !PROJECT; document.querySelector('.views').hidden = PROJECT;
-if (PROJECT) { $('search').placeholder = 'Find a module'; $('search').setAttribute('list', 'modules'); document.body.append(el('datalist', { id: 'modules' }, ...G.nodes.map(n => el('option', { value: n.id })))); $('core').checked = !G.nodes.some(n => n.kind === 'module'); document.querySelectorAll('#mapFilters input').forEach(b => b.onchange = () => { focus = null; reset(); draw(); }); }
+if (PROJECT) { $('search').placeholder = 'Find a module'; $('search').setAttribute('list', 'modules'); document.body.append(el('datalist', { id: 'modules' }, ...G.nodes.map(n => el('option', { value: n.id })))); $('core').checked = !G.nodes.some(n => n.kind === 'module'); document.querySelectorAll('#mapFilters input').forEach(b => b.onchange = () => { focus = null; draw(); }); }
 stage.classList.toggle('module', MODULE);
 $('tests').onchange = $('possible').onchange = draw;
 const find = (list, q) => list.filter(n => n.id.toLowerCase().includes(q)).sort((a, b) => a.id.length - b.id.length)[0];

@@ -169,7 +169,7 @@ final class Analyzer
         }
         $this->injectedInto($id, $class, 1);
         foreach ($this->classes->get($class)?->methods[strtolower($method)]['calls'] ?? [] as [$name, , , $argument]) {
-            if ($name !== 'dispatch' || $argument === null) {
+            if (strtolower($name) !== 'dispatch' || $argument === null) {
                 continue;
             }
             $event = strtolower($argument);
@@ -261,7 +261,7 @@ final class Analyzer
             foreach (stripos($code, $event) !== false ? $this->classes->inFile(realpath($file) ?: $file) : [] as $class) {
                 foreach ($class->methods as $method) {
                     foreach ($method['calls'] as [$name, , $line, $argument]) {
-                        if ($name === 'dispatch' && $argument !== null && strtolower($argument) === $event) {
+                        if (strtolower($name) === 'dispatch' && $argument !== null && strtolower($argument) === $event) {
                             $to = $this->method($class->name, $method['name'], $level);
                             $this->graph->edge("event:$event", $to, 'dispatched by',
                                 ['file' => $this->project->relative($file), 'line' => $line]);
@@ -305,7 +305,7 @@ final class Analyzer
             $this->graph->node("event:{$d['target']}", 1, 'event', ['label' => $d['target'], 'context' => 'event']);
             $this->graph->edge($id, "event:{$d['target']}", 'runs on', $data);
             if ($d['class'] !== '') {
-                $this->graph->edge($id, $this->method($d['class'], 'execute', 1, null, 'observer'), 'declares', $data);
+                $link($d['class'], 'execute', 'declares');
             }
             $this->dispatchers($d['target'], 2);
         } elseif ($d['kind'] === 'argument' || $d['kind'] === 'virtual type') {

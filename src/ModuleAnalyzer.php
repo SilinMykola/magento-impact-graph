@@ -254,7 +254,8 @@ final class ModuleAnalyzer
                 $note = "argument {$argument['path']} in di.xml";
                 if (isset($this->nodeOf[$receiver])) {
                     // Arguments of the module's own types: only names of classes and virtual types matter here.
-                    if (isset($this->nodeOf[$value]) || isset($this->wiring->virtualTypes[$value]) || $this->classes->get(explode('::', $value)[0])) {
+                    if (isset($this->nodeOf[$value]) || isset($this->wiring->virtualTypes[$value]) || $this->classes->get(preg_replace('/Factory$/', '', explode('::', $value)[0]))
+                        || $this->classes->get(explode('::', $value)[0])) {
                         $this->reach($receiver, explode('::', $value)[0], 'receives', $argument, $note);
                     }
                 } elseif (isset($this->nodeOf[$value])) {
@@ -354,7 +355,7 @@ final class ModuleAnalyzer
             }
             foreach ($class->methods as $method) {
                 foreach ($method['calls'] as [$call, , $line, $argument]) {
-                    if ($call === 'dispatch' && $argument !== null) {
+                    if (strtolower($call) === 'dispatch' && $argument !== null) {
                         $event = strtolower($argument);
                         $id = "event:$event";
                         $listeners = array_unique(array_map(fn($o) => $this->moduleOf($o['type']),

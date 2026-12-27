@@ -85,7 +85,7 @@ final class ProjectAnalyzer
                 }
                 foreach ($class->methods as $method) {
                     foreach ($method['calls'] as [$call, , , $argument]) {
-                        if ($call === 'dispatch' && $argument !== null) {
+                        if (strtolower($call) === 'dispatch' && $argument !== null) {
                             $dispatchers[strtolower($argument)][$module] = true;
                         }
                     }

@@ -112,6 +112,20 @@ final class ProjectAnalyzer
                 }
             }
         }
+        foreach ($wiring->arguments as $receiver => $arguments) {
+            foreach ($arguments as $argument) {
+                if ($argument['module']) {
+                    $this->link($argument['module'], $this->moduleOfClass($wiring->base($receiver)), 'configures', $receiver, $argument);
+                    $value = $wiring->base($argument['value']);
+                    str_contains($value, '\\') && $this->link($argument['module'], $this->moduleOfClass($value), 'configures', $value, $argument);
+                }
+            }
+        }
+        foreach ($wiring->virtualTypes as $name => $virtual) {
+            if ($virtual['module']) {
+                $this->link($virtual['module'], $this->moduleOfClass($wiring->base($name)), 'configures', $wiring->base($name), $virtual);
+            }
+        }
         foreach ($wiring->observers as $event => $observers) {
             foreach ($observers as $observer) {
                 foreach ($observer['disabled'] || !$observer['module'] ? [] : array_keys($dispatchers[$event] ?? []) as $module) {
@@ -176,6 +190,7 @@ final class ProjectAnalyzer
 
     private function moduleOfFile(string $file): ?string
     {
+        $file = $this->project->root . '/' . $this->project->relative($file);
         for ($path = dirname($file); strlen($path) > strlen($this->project->root); $path = dirname($path)) {
             if (isset($this->directories[$path])) {
                 return $this->directories[$path];

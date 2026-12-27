@@ -68,7 +68,7 @@ final class McpServer
                 default => throw new \InvalidArgumentException("Unknown tool: $tool"),
             };
             $text = ($arguments['format'] ?? 'text') === 'json'
-                ? json_encode($graph->toArray(), JSON_UNESCAPED_SLASHES) : (match ($graph->view) {
+                ? json_encode($graph->toArray(), JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE) : (match ($graph->view) {
                     'project' => new ProjectTextRenderer(),
                     'module' => new ModuleTextRenderer(),
                     default => new TextRenderer(),

@@ -28,7 +28,7 @@ final class ChangeDetector
             }
             if (str_ends_with($path, '.php')) {
                 $this->php($path, $change, $commit, $found);
-                $reason = 'only comments, imports or code outside methods';
+                $reason = $change['hunks'] ? 'only comments, imports or code outside methods' : 'moved, the code is the same';
             } elseif (preg_match('~/etc/(.*/)?(di|events|crontab|webapi)\.xml$~', $path)) {
                 $this->xml($path, $change, $commit, $found);
                 $reason = 'no plugin, preference, observer, cron or route declaration changed';
@@ -74,7 +74,7 @@ final class ChangeDetector
         $file = $this->project->root . '/' . $path;
         [$new, $old] = [new Wiring(), new Wiring()];
         is_file($file) && $new->read((string)file_get_contents($file), $path);
-        $change['old'] && $old->read($this->git->show($commit, $change['old']), $path);
+        $change['old'] && $old->read($this->git->show($commit, $change['old']), $change['old']);
         $strip = static fn(array $d): array => array_diff_key($d, ['line' => 0, 'file' => 0]);
         [$after, $before] = [$new->declarations(), $old->declarations()];
         foreach ($after + $before as $key => $declaration) {

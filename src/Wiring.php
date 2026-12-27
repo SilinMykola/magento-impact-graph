@@ -124,10 +124,16 @@ final class Wiring
         }
         foreach ($xpath->query('/config/event/observer') as $node) {
             $event = strtolower($node->parentNode->getAttribute('name'));
-            $observer = ['event' => $event, 'type' => $attr($node, 'instance'),
-                'disabled' => $node->getAttribute('disabled') === 'true'] + $at($node);
-            $this->observers[$event][] = $observer;
-            $this->observerEvents[$observer['type']][] = $observer;
+            // Like a plugin, an observer can be changed or disabled under the same name in another module.
+            $observer = &$this->observers[$event][$area . '/' . $node->getAttribute('name')];
+            $observer ??= ['event' => $event, 'name' => $node->getAttribute('name'), 'type' => '', 'disabled' => false] + $at($node);
+            if ($node->hasAttribute('instance')) {
+                $observer = ['type' => $attr($node, 'instance')] + $at($node) + $observer;
+            }
+            if ($node->hasAttribute('disabled')) {
+                $observer['disabled'] = in_array($node->getAttribute('disabled'), ['true', '1'], true);
+            }
+            unset($observer);
         }
         foreach ($xpath->query('/config/group/job') as $node) {
             $this->entryPoints[self::key($attr($node, 'instance'), $node->getAttribute('method'))][]
@@ -142,6 +148,17 @@ final class Wiring
 
     public function link(): void
     {
+        foreach ($this->observers as $event => $observers) {
+            foreach ($observers as $key => $observer) {
+                $observer['type'] = $observer['type'] ?: ($observers["global/{$observer['name']}"]['type'] ?? '');
+                if ($observer['type'] === '') {
+                    unset($this->observers[$event][$key]);
+                    continue;
+                }
+                $this->observers[$event][$key] = $observer;
+                $this->observerEvents[$observer['type']][] = $observer;
+            }
+        }
         foreach ($this->plugins as $target => $declarations) {
             foreach ($declarations as $key => $plugin) {
                 if ($plugin['type'] === '') {

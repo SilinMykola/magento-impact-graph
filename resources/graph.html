@@ -59,6 +59,7 @@ pre { margin: 4px 0; padding: 7px 9px; background: var(--bg); border: 1px solid 
   <label><input type="checkbox" data-relation="plugin on" checked> Plugins</label>
   <label><input type="checkbox" data-relation="preference for" checked> Preferences</label>
   <label><input type="checkbox" data-relation="observes" checked> Observers</label>
+  <label><input type="checkbox" data-relation="configures" checked> DI arguments</label>
   <label><input type="checkbox" id="undeclared"> Only missing in composer.json</label></span>
   <button class="tool" id="theme">Light</button>
   <button class="tool" id="panel">Hide panel</button>
@@ -184,7 +185,7 @@ function moduleDetails(n) {
   const button = (text, act) => { const b = el('button', { className: 'tool', textContent: text }); b.onclick = act; return b; };
   const out = G.edges.filter(e => e.from === n.id), into = G.edges.filter(e => e.to === n.id), missing = out.filter(e => e.undeclared);
   const row = (e, id) => el('li', {}, go(id), ` (${e.count})`, el('br'), e.note, place(e));
-  const titles = { uses: ['Its code uses', 'Used by the code of'], 'plugin on': ['Has plugins on', 'Plugins from'], 'preference for': ['Replaces classes of', 'Classes replaced by'], observes: ['Observes events of', 'Its events are observed by'] };
+  const titles = { uses: ['Its code uses', 'Used by the code of'], 'plugin on': ['Has plugins on', 'Plugins from'], 'preference for': ['Replaces classes of', 'Classes replaced by'], configures: ['Passes arguments in di.xml to, or takes them from', 'Configured by the di.xml of'], observes: ['Observes events of', 'Its events are observed by'] };
   $('info').replaceChildren(el('h2', { textContent: n.id }), el('div', { textContent: n.entry.join(', ') }), el('div', {}, place(n)),
     el('p', {}, focus === n.id ? backButton() : button('Only this module and its neighbours', () => { focus = n.id; reset(); draw(); })),
     el('pre', { textContent: `vendor/bin/impact-graph module ${n.id} --format=html --output=${n.id}.html` }),

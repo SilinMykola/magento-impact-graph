@@ -75,7 +75,7 @@ try {
         'symbol' => (new Analyzer($project))->symbol($arguments[1], $depth),
     };
     $result = match ($options['format']) {
-        'json' => json_encode($graph->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n",
+        'json' => json_encode($graph->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE) . "\n",
         'html' => (new HtmlRenderer())->render($graph, $options['editor'] === 'none' ? null : rtrim($options['editor-path'] ?? $project->root, '/'),
             $command === 'module' ? $modules->network($arguments[1]) : null),
         default => (match ($command) {

@@ -116,12 +116,8 @@ final class CallFinder
             return null;
         }
         // The caller knows only a parent or an interface. It is certain when di.xml gives this caller the target...
-        foreach ($caller ? $this->given($caller) : [] as $given) {
-            if ($this->classes->isA($given, $receiver) && $this->classes->isA($given, $target)
-                && $this->classes->declaring($given, $method)?->name === $target
-            ) {
-                return ['via' => $receiver, 'certain' => true];
-            }
+        if ($caller && $this->isGiven($caller, $receiver, $target, $method)) {
+            return ['via' => $receiver, 'certain' => true];
         }
         // ...or maps that type to the target.
         foreach ($this->wiring->preferenceFor[$receiver] ?? [] as $implementation) {
@@ -135,7 +131,22 @@ final class CallFinder
         return ['via' => $receiver, 'certain' => false];
     }
 
-    /** @return list<string> classes that di.xml passes to a class or to a virtual type of it */
+    /** Does di.xml pass the target to every constructor parameter of the caller that has the receiver's type? */
+    private function isGiven(string $caller, string $receiver, string $target, string $method): bool
+    {
+        $hits = $matching = 0;
+        foreach ($this->given($caller) as $values) {
+            $values = array_filter($values, fn($value) => $this->classes->isA($value, $receiver));
+            $matching += $values ? 1 : 0;
+            $hits += array_filter($values, fn($value) => $this->classes->isA($value, $target)
+                && $this->classes->declaring($value, $method)?->name === $target) ? 1 : 0;
+        }
+        $constructor = $this->classes->declaring($caller, '__construct')?->methods['__construct']['params'] ?? [];
+        $sameType = count(array_filter($constructor, static fn($param) => $param[0] === $receiver));
+        return $hits > 0 && $hits === $matching && $sameType <= $matching;
+    }
+
+    /** @return array<string, array<string, string>> constructor parameter => classes that di.xml passes to a class or to a virtual type of it */
     private function given(string $class): array
     {
         if ($this->configured === null) {
@@ -144,11 +155,11 @@ final class CallFinder
                 foreach ($arguments as $argument) {
                     $value = $this->wiring->base($argument['value']);
                     if (str_contains($value, '\\')) {
-                        $this->configured[$this->wiring->base($receiver)][$value] = $value;
+                        $this->configured[$this->wiring->base($receiver)][explode('/', $argument['path'])[0]][$value] = $value;
                     }
                 }
             }
         }
-        return array_values($this->configured[$class] ?? []);
+        return $this->configured[$class] ?? [];
     }
 }

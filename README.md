@@ -64,7 +64,7 @@ impact-graph project --format=html --output=project.html
 
 ![The map of a Magento 2.4.9 project with 384 modules](docs/project.png)
 
-Every enabled module is a dot. The map opens with the modules that are not from Magento and what they touch; turn on *Magento core* to see everything. You can search, filter by kind of link (code, plugins, preferences, observers), or keep only one module with its neighbours. Red lines are dependencies that the code has and `composer.json` does not name.
+Every enabled module is a dot. The map opens with the modules that are not from Magento and what they touch; turn on *Magento core* to see everything. You can search, filter by kind of link (code, plugins, preferences, observers, DI arguments), or keep only one module with its neighbours. Red lines are dependencies that the code has and `composer.json` does not name.
 
 ## Details that are easy to get wrong
 

@@ -17,6 +17,9 @@ final class ClassRepository
     /** @var array<string, string> files that could not be parsed => reason */
     public array $parseErrors = [];
 
+    /** @var array<string, list<string>> */
+    private array $implementations = [];
+
     public function __construct(private readonly Project $project)
     {
         $this->reader = new SourceReader();
@@ -102,13 +105,31 @@ final class ClassRepository
     /** The class in the lineage whose code runs when $method is called on $class. */
     public function declaring(string $class, string $method): ?ClassInfo
     {
-        foreach ($this->lineage($class) as $name) {
+        // An interface can be nearer in the lineage than the parent class that has the code.
+        foreach ([...$this->implementations($class), ...$this->lineage($class)] as $name) {
             $info = $this->get($name);
             if ($info && isset($info->methods[strtolower($method)])) {
                 return $info;
             }
         }
         return null;
+    }
+
+    /** @return list<string> where PHP looks for the code of a method: the class, its traits, then the same for each parent class */
+    private function implementations(string $class): array
+    {
+        if (!isset($this->implementations[$class])) {
+            $this->implementations[$class] = [$class];
+            $info = $this->get($class);
+            $order = [$class];
+            foreach ($info?->parents ?? [] as $parent) {
+                if ($parent !== $info->extends && $this->get($parent)?->interface === false) {
+                    array_push($order, ...$this->implementations($parent));
+                }
+            }
+            $this->implementations[$class] = [...$order, ...($info?->extends ? $this->implementations($info->extends) : [])];
+        }
+        return $this->implementations[$class];
     }
 
     /** @return array<string, int> classes named in code => first line */

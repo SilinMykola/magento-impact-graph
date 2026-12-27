@@ -413,6 +413,65 @@ XML,
         self::assertStringNotContainsString($this->root, (new HtmlRenderer())->render($graph));
     }
 
+    public function testObserverDisabledByAnotherModule(): void
+    {
+        $this->write('app/code/Acme/Other/etc/events.xml', '<config><event name="acme_foo_load"><observer name="l" disabled="true"/></event></config>');
+        self::assertArrayNotHasKey('Acme\Demo\Observer\Log::execute', $this->analyzer()->symbol('Acme\Demo\Model\Foo::load')->nodes);
+    }
+
+    public function testEveryDispatcherOfAnEvent(): void
+    {
+        $this->replace('Model/Foo.php', 'public function other() { return 1; }',
+            "public function other() {\n\$this->events->dispatch('acme_foo_load');\n}");
+        $graph = $this->analyzer()->symbol('Acme\Demo\Observer\Log::execute');
+
+        $this->assertEdge($graph, 'event:acme_foo_load', 'dispatched by', 'Acme\Demo\Model\Foo::load');
+        $this->assertEdge($graph, 'event:acme_foo_load', 'dispatched by', 'Acme\Demo\Model\Foo::other');
+    }
+
+    public function testCodeOfAParentClassComesBeforeAnInterface(): void
+    {
+        $this->write('app/code/Acme/Demo/Model/Child.php', "<?php\nnamespace Acme\Demo\Model; class Middle extends Foo {}\nclass Child extends Middle implements \Acme\Demo\Api\FooInterface { public function go() { return \$this->load(1); } }");
+        $this->assertEdge($this->analyzer()->symbol('Acme\Demo\Model\Foo::load', 1), 'Acme\Demo\Model\Foo::load', 'called by', 'Acme\Demo\Model\Child::go');
+    }
+
+    public function testFileMovedToAnotherArea(): void
+    {
+        $this->write('app/code/Acme/Other/etc/frontend/di.xml', '<config><type name="Acme\Demo\Model\Foo"><plugin name="x" type="Acme\Demo\Plugin\FooPlugin"/></type></config>');
+        $this->git('add', '.');
+        $this->commit();
+        mkdir("$this->root/app/code/Acme/Other/etc/adminhtml");
+        $this->git('mv', 'app/code/Acme/Other/etc/frontend/di.xml', 'app/code/Acme/Other/etc/adminhtml/di.xml');
+
+        self::assertNotSame([], $this->changed($this->analyzer()->diff('HEAD')));
+    }
+
+    public function testDiArgumentForAnotherParameterIsNotCertain(): void
+    {
+        $this->write('app/code/Acme/Demo/Model/Two.php', "<?php\nnamespace Acme\Demo\Model; use Acme\Demo\Api\FooInterface;\nclass Two { public function __construct(private FooInterface \$left, private FooInterface \$right) {} public function go() { return \$this->right->load(1); } }");
+        $this->write('app/code/Acme/Other/Model/Foo2.php', '<?php namespace Acme\Other\Model; class Foo2 implements \Acme\Demo\Api\FooInterface { public function load(int $id) { return 2; } }');
+        $this->write('app/code/Acme/Other/etc/di.xml', '<config><type name="Acme\Demo\Model\Two"><arguments><argument name="left" xsi:type="object">Acme\Other\Model\Foo2</argument></arguments></type></config>');
+        $edge = 'Acme\Other\Model\Foo2::load|Acme\Demo\Model\Two::go|called by';
+        self::assertFalse($this->analyzer()->symbol('Acme\Other\Model\Foo2::load', 1)->edges[$edge]['certain']);
+
+        $di = "$this->root/app/code/Acme/Other/etc/di.xml";
+        $this->write('app/code/Acme/Other/etc/di.xml', str_replace('</arguments>', '<argument name="right" xsi:type="object">Acme\Other\Model\Foo2</argument></arguments>', (string)file_get_contents($di)));
+        self::assertTrue($this->analyzer()->symbol('Acme\Other\Model\Foo2::load', 1)->edges[$edge]['certain']);
+    }
+
+    public function testLinkedModulesAndPackagesWithSeveralModules(): void
+    {
+        rename("$this->root/app/code/Acme/Other", "$this->root/other");
+        symlink("$this->root/other", "$this->root/app/code/Acme/Other");
+        $this->write('vendor/acme/many/One/etc/module.xml', '<config><module name="Acme_One"/></config>');
+        $this->write('vendor/composer/installed.json', '{"packages": [{"name": "acme/many", "autoload": {"files": ["One/registration.php"]}}]}');
+        $graph = (new ProjectAnalyzer(new Project($this->root)))->project();
+
+        self::assertEqualsCanonicalizing(['Acme_Demo', 'Acme_One', 'Acme_Other'], array_keys($graph->nodes));
+        $this->assertEdge($graph, 'Acme_Other', 'uses', 'Acme_Demo');
+        $this->assertEdge($graph, 'Acme_Demo', 'uses', 'Acme_Other');
+    }
+
     public function testMcpServer(): void
     {
         $server = new McpServer($this->root);

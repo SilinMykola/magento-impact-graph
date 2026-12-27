@@ -351,7 +351,8 @@ final class ModuleAnalyzer
                     if ($call === 'dispatch' && $argument !== null) {
                         $event = strtolower($argument);
                         $id = "event:$event";
-                        $listeners = array_unique(array_map(fn($o) => $this->moduleOf($o['type']), $this->wiring->observers[$event] ?? []));
+                        $listeners = array_unique(array_map(fn($o) => $this->moduleOf($o['type']),
+                            array_filter($this->wiring->observers[$event] ?? [], static fn($o) => !$o['disabled'])));
                         $this->graph->node($id, -2, 'event', ['label' => $event, 'context' => 'event',
                             'entry' => [$listeners ? 'observed by ' . implode(', ', $listeners) : 'no observers']]);
                         $this->graph->edge($this->nodeOf[$name], $id, 'dispatches', ['file' => $file, 'line' => $line]);

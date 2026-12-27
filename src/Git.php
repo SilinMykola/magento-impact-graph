@@ -33,6 +33,13 @@ final class Git
         foreach (explode("\n", $diff) as $line) {
             if (str_starts_with($line, 'diff --git ')) {
                 $old = $key = null;
+            } elseif ($key === null && preg_match('~^rename (from|to) (.*)$~', $line, $m)) {
+                // A file that only moved has no other lines, but in Magento its folder can mean an area.
+                if ($m[1] === 'from') {
+                    $old = $m[2];
+                } else {
+                    $changes[$m[2]] = ['old' => $old, 'hunks' => []];
+                }
             } elseif ($key === null && preg_match('~^--- (?:a/(.*)|/dev/null)$~', $line, $m)) {
                 $old = $m[1] ?? null;
             } elseif ($key === null && preg_match('~^\+\+\+ (?:b/(.*)|/dev/null)$~', $line, $m)) {

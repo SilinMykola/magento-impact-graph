@@ -57,6 +57,7 @@ final class Analyzer
         $this->graph = $graph = new Graph();
         $graph->skipped = $skipped;
         $this->wiring = Wiring::fromProject($this->project, $this->disabledModules($changes));
+        $this->preferencesByClass = null;
         $this->order = new PluginOrder($this->classes, $this->wiring);
         $frontier = [];
         foreach ($changes as $change) {
@@ -257,15 +258,15 @@ final class Analyzer
                 continue;
             }
             $code = (string)file_get_contents($file);
-            if (!preg_match('/dispatch\(\s*[\'"]' . preg_quote($event, '/') . '[\'"]/i', $code, $m, PREG_OFFSET_CAPTURE)) {
-                continue;
-            }
-            $line = substr_count($code, "\n", 0, $m[0][1]) + 1;
-            foreach ($this->classes->inFile(realpath($file) ?: $file) as $class) {
-                if ($method = $class->methodAt($line)) {
-                    $to = $this->method($class->name, $method, $level);
-                    $this->graph->edge("event:$event", $to, 'dispatched by',
-                        ['file' => $this->project->relative($file), 'line' => $line]);
+            preg_match_all('/dispatch\(\s*[\'"]' . preg_quote($event, '/') . '[\'"]/i', $code, $m, PREG_OFFSET_CAPTURE);
+            foreach ($m[0] as [, $offset]) {
+                $line = substr_count($code, "\n", 0, $offset) + 1;
+                foreach ($this->classes->inFile(realpath($file) ?: $file) as $class) {
+                    if ($method = $class->methodAt($line)) {
+                        $to = $this->method($class->name, $method, $level);
+                        $this->graph->edge("event:$event", $to, 'dispatched by',
+                            ['file' => $this->project->relative($file), 'line' => $line]);
+                    }
                 }
             }
         }

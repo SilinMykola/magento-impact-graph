@@ -8,6 +8,8 @@ final class Project
 {
     /** @var array<string, list<string>> namespace prefix => directories, longest prefix first */
     private array $psr4 = [];
+    /** @var array<string, string>|null */
+    private ?array $links = null;
     /** @var list<string>|null */
     private ?array $files = null;
     /** @var array<string, string>|null */
@@ -74,6 +76,17 @@ final class Project
                 $roots[] = dirname($registration);
             }
         }
+        // One package can register several modules in its own folders.
+        $installed = json_decode((string)@file_get_contents("$this->root/vendor/composer/installed.json"), true);
+        foreach ($installed['packages'] ?? $installed ?? [] as $package) {
+            foreach ((array)($package['autoload']['files'] ?? []) as $file) {
+                if (basename((string)$file) === 'registration.php') {
+                    $roots[] = rtrim("$this->root/vendor/{$package['name']}/" . trim(dirname($file), './'), '/');
+                }
+            }
+        }
+        array_push($roots, ...array_values($this->links()));
+        $roots = array_unique($roots);
         $files = array_fill_keys(glob("$this->root/app/etc/{di.xml,*/di.xml}", GLOB_BRACE) ?: [], true);
         foreach (array_filter($roots, 'is_dir') as $dir) {
             $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
@@ -165,9 +178,29 @@ final class Project
         return $result;
     }
 
+    /** Modules that are symlinks: they are known by their place in the project. @return array<string, string> real directory => link */
+    private function links(): array
+    {
+        if ($this->links === null) {
+            $this->links = [];
+            foreach (glob("$this->root/{app/code/*,app/code/*/*,vendor/*/*}", GLOB_BRACE | GLOB_ONLYDIR) ?: [] as $directory) {
+                if (is_link($directory) && ($real = realpath($directory))) {
+                    $this->links[$real] = $directory;
+                }
+            }
+        }
+        return $this->links;
+    }
+
     public function relative(string $file): string
     {
         $root = $this->root . '/';
+        foreach ($this->links() as $real => $link) {
+            if (str_starts_with($file, "$real/")) {
+                $file = $link . substr($file, strlen($real));
+                break;
+            }
+        }
         return str_starts_with($file, $root) ? substr($file, strlen($root)) : $file;
     }
 

@@ -1,0 +1,135 @@
+# magento-impact-graph
+
+**See what a Magento 2 change really touches, before you merge it.** Magento connects code through plugins, preferences, observers, virtual types and layout XML, so "find usages" shows only a part of the picture. This tool reads PHP and XML together and draws the rest.
+
+[![CI](https://github.com/SilinMykola/magento-impact-graph/actions/workflows/ci.yml/badge.svg)](https://github.com/SilinMykola/magento-impact-graph/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![PHP 8.2+](https://img.shields.io/badge/php-8.2%2B-777bb4.svg)](composer.json)
+
+![The map of a Magento 2.4.9 project: the modules that are not from Magento, then all 384 modules](docs/project.gif)
+
+| Graph | Question it answers |
+|---|---|
+| [`diff`](#a-change) | What does my branch or pull request affect, and which tests should I run? |
+| [`module`](#a-module) | What makes Magento run this module, and how do its classes work together? |
+| [`project`](#a-project) | How are all modules of this shop connected, and where do they conflict? |
+
+Each graph is an interactive HTML page in one file, a text report for the terminal, JSON, or an answer to your AI agent through [MCP](#connect-an-ai-agent). It works with Magento Open Source and Mage-OS. No project code is executed, and no database, container or running store is needed.
+
+## Quick start
+
+```bash
+git clone https://github.com/SilinMykola/magento-impact-graph.git
+cd magento-impact-graph && composer install
+
+bin/impact-graph project --path=/path/to/magento --format=html --output=project.html
+```
+
+Open `project.html` in a browser. The examples below are run from the Magento root, with `impact-graph` standing for the path to `bin/impact-graph`.
+
+## A change
+
+```bash
+impact-graph diff origin/2.4-develop                                  # report in the terminal
+impact-graph diff origin/2.4-develop --format=html --output=change.html
+impact-graph symbol 'Magento\Catalog\Model\ProductRepository::save'   # before you change anything
+```
+
+![The graph of a change: changed methods on the left, their effects step by step to the right](docs/change.png)
+
+The report starts with **what to check**:
+
+- the ways into the affected code: controllers, cron jobs and Web API routes;
+- the tests that reach it, with the commands that run them;
+- changed methods that no test was found to reach.
+
+Then it follows the change through callers, plugins, preferences, virtual types, `di.xml` arguments and observers.
+
+`diff` compares the working tree with the commit where your branch left the base. Without a base it shows uncommitted changes. New files must be known to git (`git add`).
+
+## A module
+
+```bash
+impact-graph module Magento_Wishlist --format=html --output=wishlist.html
+impact-graph module Magento_Catalog Model/Product                     # one folder of a large module
+```
+
+![Dragging a class in the network of Magento_Wishlist: its neighbours follow](docs/module.gif)
+
+On the left is everything that makes Magento run the module: events, plugins, routes, cron, GraphQL, layout. Its classes follow, then the modules it needs.
+
+## A project
+
+```bash
+impact-graph project --format=html --output=project.html
+```
+
+Every enabled module is a dot. The map opens with the modules that are not from Magento and what they touch; turn on *Magento core* to see everything. You can search, filter by kind of link (code, plugins, preferences, observers, DI arguments), or keep only one module with its neighbours. Red lines are dependencies that the code has and `composer.json` does not name.
+
+## Details that are easy to get wrong
+
+- **Plugin order.** If several plugins meet on a method, you see the order in which Magento runs them, for each area where it differs: `sortOrder`, module load order, inheritance and "around" plugins included. On a Magento 2.4.9 project the order was compared with the one that Magento itself builds, for 2642 combinations of method and area: all of them were the same.
+- **Several preferences for the same type.** Which module wins, and which preferences are not used.
+- **Load order** comes from `app/etc/config.php`, or from `<sequence>` if there is no such file. Disabled modules are left out.
+
+## The HTML page
+
+Two views: **Steps**, from the cause to its effects, and **Network**, a live map. Select an item to see its details and double-click it to open the file in PhpStorm. In the network, drag a dot and its neighbours follow, point at it to see its neighbours, select a group to hide it. The page makes no network requests.
+
+## Options
+
+| Option | Meaning |
+|---|---|
+| `--path=DIR` | a path inside the Magento project, default: current directory |
+| `--depth=N` | levels of callers to follow for a change, default 2 |
+| `--format=text\|json\|html` | default: text |
+| `--output=FILE` | write to a file |
+| `--editor=phpstorm\|none` | links that open PhpStorm at the right line. They contain the path of the project on your machine: use `none` for a page that you share |
+| `--editor-path=DIR` | the project folder on your machine, if you run the tool in a container |
+| `--no-index` | do not read or write the [index](#index) |
+
+## Connect an AI agent
+
+`impact-graph mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server on stdin/stdout. It works with any MCP client. It changes nothing in your code; it only writes its index.
+
+```bash
+claude mcp add magento-impact -- /path/to/bin/impact-graph mcp --path=/path/to/magento
+```
+
+| Tool | Answers |
+|---|---|
+| `magento_project_map` | Which modules does this project add, and how do they change Magento? |
+| `magento_module_graph` | How is this module built? |
+| `magento_impact_of_diff` | What do the current changes affect? |
+| `magento_impact_of_symbol` | What depends on this class or method? |
+
+## Index
+
+Parsing PHP takes most of the time, so the tool keeps what it has read in an index. It is on by default.
+
+- **Where:** `var/impact-graph/index` in the Magento project, one file. For Magento Open Source it is about 15–20 MB. The folder has its own `.gitignore`, so it does not get into git. If the project has no writable `var` folder, the tool works without an index.
+- **What:** classes, method calls and types from PHP files. XML is quick to read and is read again on every run.
+- **When:** it is filled as files are needed. The first run on a project is the slowest, for example 19 seconds for `Quote::collectTotals` and 3.5 seconds after that.
+- **Is it up to date?** Yes. Every file is compared by its content, also after you edit it or switch branches.
+- **How to remove it:** delete `var/impact-graph`. The next run creates it again.
+
+To run without it, add `--no-index`. The result is the same, only slower. For the MCP server, add it to the command: `impact-graph mcp --no-index`.
+
+## How far to trust it
+
+- **Certain** links are proven by declared types, inheritance and `di.xml`, virtual types and arguments included. One area of Magento is enough: a call that reaches the class only in the admin panel is certain too.
+- **Possible** links: the caller knows only a parent class or interface, and DI does not map it to the changed class.
+- **Not certain** calls have a matching method name on a receiver of unknown type. They are listed, never dropped silently.
+
+Not followed: variable method names, event names built at runtime, and trait methods that are renamed with `as` or chosen with `insteadof`. A change of a `use` line alone is listed, but not followed. An empty result means "nothing found", not "safe".
+
+## Develop
+
+```bash
+composer install
+composer test
+```
+
+## Credits
+
+Created by [Mykola Silin](https://github.com/SilinMykola) together with [Claude](https://claude.com) by Anthropic: the idea, requirements and direction are mine, and most of the code was written by Claude.

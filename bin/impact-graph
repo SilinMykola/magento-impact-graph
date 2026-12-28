@@ -2,7 +2,7 @@
 <?php
 declare(strict_types=1);
 
-use ImpactGraph\{Analyzer, CoverageReport, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, HtmlRenderer, MarkdownRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest, TextRenderer};
 
 foreach ([$_composer_autoload_path ?? '', __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
     if ($autoload && is_file($autoload)) {
@@ -29,7 +29,8 @@ Draws a Magento 2 project, a module, or what a change affects.
   --coverage=DIR  the "coverage" folder of a MageLens run: also list the E2E tests that ran the code
                   (for diff, pr and symbol)
   --remote=NAME   the git remote that has the pull request (default: upstream, or origin without it)
-  --format=text|json|html
+  --format=text|json|html|markdown
+                  markdown: only what to check, for a comment (for diff, pr and symbol)
   --output=FILE   write to a file instead of the terminal
   --editor=phpstorm|none
                   links in the HTML page that open PhpStorm (default phpstorm)
@@ -59,7 +60,8 @@ $command = $arguments[0] ?? '';
 if (!in_array($command, ['project', 'module', 'diff', 'pr', 'symbol', 'mcp'], true)
     || (in_array($command, ['module', 'symbol'], true) && !isset($arguments[1]))
     || ($command === 'pr' && !ctype_digit($arguments[1] ?? ''))
-    || !in_array($options['format'], ['text', 'json', 'html'], true)
+    || !in_array($options['format'], ['text', 'json', 'html', 'markdown'], true)
+    || ($options['format'] === 'markdown' && in_array($command, ['project', 'module'], true))
     || !in_array($options['editor'], ['phpstorm', 'none'], true)
 ) {
     fwrite(STDERR, $usage);
@@ -90,6 +92,7 @@ try {
         'json' => json_encode($graph->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE) . "\n",
         'html' => (new HtmlRenderer())->render($graph, $options['editor'] === 'none' ? null : rtrim($options['editor-path'] ?? $root, '/'),
             $command === 'module' ? $modules->network($arguments[1]) : null),
+        'markdown' => (new MarkdownRenderer())->render($graph),
         default => (match ($command) {
             'project' => new ProjectTextRenderer(),
             'module' => new ModuleTextRenderer(),

@@ -68,6 +68,38 @@ You get the same report for a pull request without switching branches. Run it in
 - Packages in `vendor` and the list of modules come from your project, unless they are in git and the pull request changes or deletes them. A change in `composer.lock` alone does not install other packages.
 - Links in the HTML page open the files of your project. The line numbers are those of the pull request.
 
+### In every pull request on GitHub
+
+The repository is also a GitHub Action, from version 0.3.0. It writes what to check in a comment and in the summary of the job, with a link to the graph:
+
+```yaml
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write # for the comment
+
+concurrency: # a new commit stops the run of the commit before it
+  group: impact-graph-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  impact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # A shop that gets Magento from Composer needs "composer install" here.
+      - uses: SilinMykola/magento-impact-graph@v0.3.0
+```
+
+- There is one comment per pull request; every run updates it. GitHub does not let a pull request from a fork write comments: there you find the report in the summary of the job.
+- The graph is a file of the run. You need to be signed in to GitHub to open it, and GitHub deletes it after 90 days by default.
+- If Magento is in a folder of the repository, name it: `with: { path: src }`.
+- The runner needs PHP 8.2 or newer and Composer. `ubuntu-latest` has both.
+- It needs a whole Magento project. The repository of a single module is not enough.
+
 ### Which E2E tests to run
 
 If the project measures its Cypress or Playwright tests with [MageLens](https://github.com/MageLens/MageLens) 1.10 or newer, its report knows which test ran which line of PHP. Give the tool the `coverage` folder of the last run, and it lists the tests that ran the code you changed:
@@ -121,7 +153,7 @@ Two views: **Steps**, from the cause to its effects, and **Network**, a live map
 | `--depth=N` | levels of callers to follow for a change, default 2 |
 | `--coverage=DIR` | the `coverage` folder of a MageLens run, for `diff`, `pr` and `symbol`: [also list the E2E tests](#which-e2e-tests-to-run) |
 | `--remote=NAME` | the git remote that has the pull request, for `pr`. Default: `upstream`, or `origin` without it |
-| `--format=text\|json\|html` | default: text |
+| `--format=text\|json\|html\|markdown` | default: text. `markdown` has only what to check, for `diff`, `pr` and `symbol` |
 | `--output=FILE` | write to a file |
 | `--editor=phpstorm\|none` | links that open PhpStorm at the right line. They contain the path of the project on your machine: use `none` for a page that you share |
 | `--editor-path=DIR` | the project folder on your machine, if you run the tool in a container |

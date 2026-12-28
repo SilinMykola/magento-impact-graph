@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace ImpactGraph\Tests;
 
-use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, MarkdownRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest, TextRenderer};
 use PHPUnit\Framework\TestCase;
 
 final class ImpactTest extends TestCase
@@ -964,6 +964,145 @@ XML,
         self::assertStringContainsString('impact-graph pr', $run('main'));
         self::assertSame(['.', '..'], scandir($temporary));
         self::assertSame($before, $this->state());
+    }
+
+    public function testMarkdownListsWhatToCheck(): void
+    {
+        $this->replace('Model/Foo.php', 'return 1;', 'return 2;');
+        $this->replace('Model/Foo.php', '$id) {', '$id) { ;');
+        $markdown = (new MarkdownRenderer())->render($this->analyzer()->diff('HEAD'));
+
+        self::assertSame(<<<'MD'
+        ## What to check
+
+        **Ways into the affected code:**
+
+        - route: `GET /V1/foo/:id (Acme\Demo\Model\Foo::load)`
+        - cron: `acme_job (Acme\Demo\Model\Consumer::viaFactory)`
+
+        **Tests that reach it, to run from the Magento root:**
+
+        - unit: `vendor/bin/phpunit -c dev/tests/unit/phpunit.xml.dist 'app/code/Acme/Demo/Test/Unit/FooTest.php'`
+
+        **No test was found that reaches:**
+
+        - `Acme\Demo\Model\Foo::other`
+
+        MD, $markdown);
+    }
+
+    public function testMarkdownShowsE2eTestsAndCannotBeChangedByNamesInTheCode(): void
+    {
+        $this->replace('Model/Foo.php', 'return 1;', 'return 2;');
+        $line = 1 + (int)array_search(true, array_map(static fn($l) => str_contains($l, 'function other'), file("$this->root/" . self::FOO)), true);
+        $coverage = $this->coverage([["a ```b``` @someone\n\n# [x](http://evil.test)"]], [self::FOO => [$line => [0]]]);
+        $markdown = (new MarkdownRenderer())->render($this->analyzer()->diff('HEAD', 2, $coverage));
+
+        self::assertStringContainsString("## E2E tests, from the MageLens run of 2026-01-01\n\n**Ran the changed code:**\n\n"
+            . "- cypress: ```` src/app/code/Acme/Demo/Test/Cypress/cart.cy.js: a ```b``` @someone # [x](http://evil.test) ````\n"
+            . "  ran `Acme\\Demo\\Model\\Foo::other`\n", $markdown);
+        self::assertStringNotContainsString("\n#", str_replace("\n## E2E tests", '', $markdown));
+    }
+
+    public function testMarkdownShortensLongListsAndSaysWhenThereIsNothing(): void
+    {
+        $graph = new Graph();
+        self::assertSame("No changed methods or XML declarations were found.\n", (new MarkdownRenderer())->render($graph));
+        $graph->node('a.xml', 0, 'xml', []);
+        self::assertSame("No tests for this change and no ways into the affected code were found.\n", (new MarkdownRenderer())->render($graph));
+        $graph->check = ['untested' => array_map(static fn($i) => "A::m$i", range(1, 23))];
+        $markdown = (new MarkdownRenderer())->render($graph);
+        self::assertStringContainsString("- `A::m20`\n- and 3 more\n", $markdown);
+        self::assertStringNotContainsString('A::m21', $markdown);
+        $graph->check = ['untested' => array_map(static fn($i) => "A::m$i", range(1, 20))];
+        self::assertStringNotContainsString('more', (new MarkdownRenderer())->render($graph));
+    }
+
+    public function testMarkdownIsAFormatForChangesOnly(): void
+    {
+        $run = fn(string ...$arguments): string => (string)shell_exec(implode(' ', array_map('escapeshellarg',
+            [PHP_BINARY, dirname(__DIR__) . '/bin/impact-graph', ...$arguments, '--format=markdown', '--no-index', "--path=$this->root"])) . ' 2>&1');
+
+        self::assertStringStartsWith("## What to check\n", $run('symbol', 'Acme\Demo\Model\Foo::load'));
+        self::assertStringStartsWith('Draws a Magento 2 project', $run('project'));
+        self::assertStringStartsWith('Draws a Magento 2 project', $run('module', 'Acme_Demo'));
+    }
+
+    public function testActionReportsThePullRequestAndKeepsOneComment(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $shop = "$this->root-github/work";
+        [$code, $output] = $this->action('report', $shop);
+        self::assertSame(0, $code, $output);
+        $files = "$this->root-github/runner/impact-graph";
+        self::assertStringContainsString('"editorRoot":null', (string)file_get_contents("$files/impact-graph.html"));
+        self::assertStringContainsString('- `Acme\Demo\Model\Foo::other`', (string)file_get_contents("$files/report.md"));
+        self::assertFileEquals("$files/report.md", "$this->root-github/summary");
+
+        file_put_contents("$this->root-github/comments.json", json_encode([
+            ['id' => 1, 'user' => ['login' => 'someone'], 'body' => '<!-- magento-impact-graph --> quoted'],
+            ['id' => 2, 'user' => ['login' => 'github-actions[bot]'], 'body' => 'another tool'],
+        ]));
+        [$code, $output] = $this->action('publish', $shop);
+        self::assertSame(0, $code, $output);
+        file_put_contents("$files/report.md", "second run\n");
+        [$code, $output] = $this->action('publish', $shop);
+        self::assertSame(0, $code, $output);
+        $comments = json_decode((string)file_get_contents("$this->root-github/comments.json"), true);
+        self::assertSame([1, 2, 3], array_column($comments, 'id'));
+        self::assertSame('another tool', $comments[1]['body']);
+        self::assertStringStartsWith("<!-- magento-impact-graph -->\nsecond run\n", $comments[2]['body']);
+        self::assertStringContainsString('(https://github.test/artifact/9)', $comments[2]['body']);
+        self::assertStringContainsString('(https://github.test/artifact/9)', (string)file_get_contents("$this->root-github/summary"));
+    }
+
+    public function testActionWithoutTheRightToCommentIsNotAFailure(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $shop = "$this->root-github/work";
+        $this->action('report', $shop);
+        [$code, $output] = $this->action('publish', $shop, ['FAKE_READ_ONLY' => '1']);
+
+        self::assertSame(0, $code, $output);
+        self::assertStringContainsString('::notice::', $output);
+        self::assertSame('[]', file_get_contents("$this->root-github/comments.json"));
+    }
+
+    public function testActionRefusesWhatItCannotCompare(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $shop = "$this->root-github/work";
+        $this->git('clone', '-q', '--depth', '1', "file://$shop", "$this->root-github/shallow");
+
+        [$code, $output] = $this->action('report', $shop, ['GITHUB_EVENT_NAME' => 'pull_request_target']);
+        self::assertSame(1, $code);
+        self::assertStringContainsString('::error::', $output);
+        self::assertStringContainsString('pull_request event', $output);
+        [$code, $output] = $this->action('report', "$this->root-github/shallow");
+        self::assertSame(1, $code);
+        self::assertStringContainsString('fetch-depth: 2', $output);
+        [$code, $output] = $this->action('report', $shop, ['GITHUB_SHA' => str_repeat('0', 40)]);
+        self::assertSame(1, $code);
+        self::assertStringContainsString('fetch-depth: 2', $output);
+    }
+
+    /** Runs a script of the GitHub Action like a runner does. @return array{int, string} */
+    private function action(string $script, string $directory, array $environment = []): array
+    {
+        $github = "$this->root-github";
+        @mkdir("$github/bin");
+        @mkdir("$github/runner");
+        is_file("$github/comments.json") || file_put_contents("$github/comments.json", '[]');
+        copy(__DIR__ . '/fake-gh.php', "$github/bin/gh");
+        chmod("$github/bin/gh", 0755);
+        $environment += ['PATH' => "$github/bin:" . dirname(PHP_BINARY) . ':' . getenv('PATH'), 'FAKE_COMMENTS' => "$github/comments.json",
+            'GITHUB_ACTION_PATH' => dirname(__DIR__), 'GITHUB_EVENT_NAME' => 'pull_request', 'GITHUB_REPOSITORY' => 'acme/shop',
+            'GITHUB_SHA' => trim((string)shell_exec('git -C ' . escapeshellarg($directory) . ' rev-parse HEAD')),
+            'GITHUB_STEP_SUMMARY' => "$github/summary", 'RUNNER_TEMP' => "$github/runner", 'MAGENTO' => $directory,
+            'GH_TOKEN' => 'token', 'NUMBER' => '5', 'PAGE' => 'https://github.test/artifact/9'];
+        $process = proc_open(['bash', dirname(__DIR__) . "/action/$script.sh"], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, null, $environment);
+        $output = (string)stream_get_contents($pipes[1]);
+        return [proc_close($process), $output];
     }
 
     /** A repository like GitHub, with the head of pull request 5 and its merge with the base branch. */

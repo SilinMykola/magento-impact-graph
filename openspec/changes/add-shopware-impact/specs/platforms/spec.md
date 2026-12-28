@@ -16,10 +16,10 @@ The tool SHALL find the root of the project at or above the given path and SHALL
 - **THEN** the tool stops and names both platforms and the path
 
 ### Requirement: Magento stays the same
-The separation of the engine SHALL NOT change the output for a Magento project.
+The separation of the engine SHALL NOT change the output for a Magento project, except for a file that becomes a declaration file.
 
 #### Scenario: Same output
-- **WHEN** `project`, `module`, `symbol` and `diff` run on a Magento shop before and after the separation
+- **WHEN** `project`, `module`, `symbol` and `diff` run on a Magento shop before and after the separation, and no file became a declaration file
 - **THEN** the JSON is identical
 
 #### Scenario: A file becomes a declaration file

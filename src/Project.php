@@ -53,12 +53,11 @@ abstract class Project
     /** @param list<array> $changes see ChangeDetector::detect() */
     abstract public function rules(ClassRepository $classes, Graph $graph, array $changes): Rules;
 
-    /**
-     * What a file connects to code outside PHP.
-     *
-     * @return array<string, array>|null keyed so that two versions of the file can be compared; null if the file is of another type
-     */
-    abstract public function declarations(string $path, string $content): ?array;
+    /** Can a file connect code outside PHP? Asked before the file is read. */
+    abstract public function hasDeclarations(string $path): bool;
+
+    /** @return array<string, array> what a file connects outside PHP, keyed so that two versions of the file can be compared */
+    abstract public function declarations(string $path, string $content): array;
 
     /** @return array{string, ?string} kind of test and the command that runs it from the root */
     abstract public function testCommand(string $file): array;

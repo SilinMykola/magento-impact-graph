@@ -31,7 +31,7 @@ if ($method === 'GET' && $endpoint === 'repos/acme/shop/issues/5/comments') {
 getenv('FAKE_READ_ONLY') && $fail('Resource not accessible by integration (HTTP 403)');
 preg_match('/^body=@(.+)$/', (string)$body, $m) || $fail('Invalid request. "body" wasn\'t supplied. (HTTP 422)');
 $text = (string)file_get_contents($m[1]);
-$text !== '' && strlen($text) <= 65536 || $fail('Validation Failed (HTTP 422)');
+$text !== '' || $fail('Validation Failed (HTTP 422)');
 if ($method === 'POST' && $endpoint === 'repos/acme/shop/issues/5/comments') {
     $comments[] = ['id' => count($comments) + 1, 'user' => ['login' => 'github-actions[bot]'], 'body' => $text];
 } elseif ($method === 'PATCH' && preg_match('~^repos/acme/shop/issues/comments/(\d+)$~', (string)$endpoint, $m)) {

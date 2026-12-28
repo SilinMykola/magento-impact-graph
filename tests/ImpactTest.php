@@ -995,11 +995,11 @@ XML,
     {
         $this->replace('Model/Foo.php', 'return 1;', 'return 2;');
         $line = 1 + (int)array_search(true, array_map(static fn($l) => str_contains($l, 'function other'), file("$this->root/" . self::FOO)), true);
-        $coverage = $this->coverage([["a ``b`` @someone\n\n# [x](http://evil.test)"]], [self::FOO => [$line => [0]]]);
+        $coverage = $this->coverage([["a ```b``` @someone\n\n# [x](http://evil.test)"]], [self::FOO => [$line => [0]]]);
         $markdown = (new MarkdownRenderer())->render($this->analyzer()->diff('HEAD', 2, $coverage));
 
         self::assertStringContainsString("## E2E tests, from the MageLens run of 2026-01-01\n\n**Ran the changed code:**\n\n"
-            . "- cypress: ``` src/app/code/Acme/Demo/Test/Cypress/cart.cy.js: a ``b`` @someone # [x](http://evil.test) ```\n"
+            . "- cypress: ```` src/app/code/Acme/Demo/Test/Cypress/cart.cy.js: a ```b``` @someone # [x](http://evil.test) ````\n"
             . "  ran `Acme\\Demo\\Model\\Foo::other`\n", $markdown);
         self::assertStringNotContainsString("\n#", str_replace("\n## E2E tests", '', $markdown));
     }

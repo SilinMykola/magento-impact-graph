@@ -79,6 +79,10 @@ permissions:
   contents: read
   pull-requests: write # for the comment
 
+concurrency: # a new commit stops the run of the commit before it
+  group: impact-graph-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   impact:
     runs-on: ubuntu-latest

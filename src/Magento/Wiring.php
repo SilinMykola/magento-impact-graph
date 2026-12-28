@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace ImpactGraph;
+namespace ImpactGraph\Magento;
 
 /** What Magento's XML connects to PHP: plugins, preferences, observers, cron jobs and Web API routes. */
 final class Wiring

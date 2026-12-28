@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace ImpactGraph;
+namespace ImpactGraph\Magento;
+
+use ImpactGraph\{Analyzer, CoverageReport, TextRenderer};
 
 /** Model Context Protocol over stdio: one JSON-RPC message per line. Read-only. */
 final class McpServer

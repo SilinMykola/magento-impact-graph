@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace ImpactGraph;
+namespace ImpactGraph\Magento;
+
+use ImpactGraph\{ClassInfo, ClassRepository, Graph};
 
 /** Draws one module: what starts it, how its classes work together and which modules it needs. */
 final class ModuleAnalyzer

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace ImpactGraph;
+namespace ImpactGraph\Magento;
 
 /** Puts modules in load order from the <sequence> in module.xml, with the same steps as Magento's ModuleList\Loader. */
 final class ModuleSequence

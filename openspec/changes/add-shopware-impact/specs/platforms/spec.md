@@ -22,6 +22,10 @@ The separation of the engine SHALL NOT change the output for a Magento project.
 - **WHEN** `project`, `module`, `symbol` and `diff` run on a Magento shop before and after the separation
 - **THEN** the JSON is identical
 
+#### Scenario: A file becomes a declaration file
+- **WHEN** a file such as `di.xml.sample` is renamed to `di.xml`
+- **THEN** its declarations are shown as added; before the separation they were not shown
+
 ### Requirement: The engine does not know the platforms
 The engine SHALL NOT name classes of a platform.
 

@@ -18,7 +18,7 @@ final class Graph
     public array $unresolved = [];
     /** @var array<string, array{node: string, method: string, variants: list<array>}> */
     public array $pluginOrder = [];
-    /** @var array<string, array> see Wiring::preferenceConflict() */
+    /** @var array<string, array> types that several modules set, for each: type, area, winner and others */
     public array $conflicts = [];
     /** @var array|null see Checklist::build() */
     public ?array $check = null;
@@ -44,7 +44,7 @@ final class Graph
             + ['file' => null, 'line' => null, 'via' => null, 'certain' => true, 'note' => null];
     }
 
-    /** @param list<array> $variants see PluginOrder::of() */
+    /** @param list<array> $variants areas and steps in the order in which they run */
     public function order(string $node, string $class, string $method, array $variants): void
     {
         if ($variants) {

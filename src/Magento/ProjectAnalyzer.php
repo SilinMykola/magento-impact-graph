@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace ImpactGraph;
+namespace ImpactGraph\Magento;
+
+use ImpactGraph\{ClassRepository, Graph};
 
 /** A map of the whole project: every enabled module is one node, with everything that ties it to other modules. */
 final class ProjectAnalyzer

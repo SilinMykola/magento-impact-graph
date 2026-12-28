@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace ImpactGraph;
+namespace ImpactGraph\Magento;
+
+use ImpactGraph\{Graph, Sections};
 
 /** The module graph as text: starts, classes, needed modules. */
 final class ModuleTextRenderer

@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 namespace ImpactGraph\Tests;
 
-use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, MarkdownRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, MarkdownRenderer, TextRenderer};
+use ImpactGraph\Magento\{McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest};
 use PHPUnit\Framework\TestCase;
 
 final class ImpactTest extends TestCase
@@ -620,6 +621,32 @@ XML,
         $this->write($template, "<?php /** @var \\Acme\\Demo\\Model\\Bar \$bar */ ?>\n<b><?= \$bar->fresh() ?></b>\n");
 
         self::assertSame([['cart > adds', false, [$template]]], $this->brief($this->e2e([['cart', 'adds']], [$template => [2 => [0]]])['tests']));
+    }
+
+    public function testFilesThatSayNothingAreNamedWithTheReason(): void
+    {
+        $this->write('app/code/Acme/Demo/etc/acl.xml', '<config/>');
+        $this->write('app/code/Acme/Demo/etc/crontab.xml', (string)file_get_contents("$this->root/app/code/Acme/Demo/etc/crontab.xml") . "\n");
+        $this->write('app/code/Acme/Other/etc/events.xml', '<config>');
+        $this->git('add', '-A');
+        $graph = $this->analyzer()->diff('HEAD');
+        self::assertSame(['app/code/Acme/Demo/etc/acl.xml: file type is not analysed',
+            'app/code/Acme/Demo/etc/crontab.xml: no plugin, preference, observer, cron or route declaration changed',
+            'app/code/Acme/Other/etc/events.xml: no plugin, preference, observer, cron or route declaration changed'], $graph->skipped);
+        self::assertContains('app/code/Acme/Other/etc/events.xml could not be read: invalid XML', $graph->warnings);
+    }
+
+    public function testAFileThatBecomesADeclarationFileAddsItsDeclarations(): void
+    {
+        $directory = "$this->root/app/code/Acme/Demo/etc";
+        rename("$directory/di.xml", "$directory/di.xml.sample");
+        $this->git('add', '-A');
+        $this->git('commit', '-qm', 'off');
+        rename("$directory/di.xml.sample", "$directory/di.xml");
+        $this->git('add', '-A');
+        $changed = array_filter($this->analyzer()->diff('HEAD')->nodes, static fn($n) => $n['level'] === 0);
+        self::assertSame(['plugin p on Acme\Demo\Api\FooInterface' => 'added', 'plugin off on Acme\Demo\Api\FooInterface' => 'added',
+            'preference for Acme\Demo\Api\FooInterface' => 'added'], array_column($changed, 'change', 'label'));
     }
 
     public function testE2eTestsOfAChangedTemplate(): void

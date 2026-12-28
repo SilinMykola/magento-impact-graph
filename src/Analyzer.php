@@ -79,6 +79,9 @@ final class Analyzer
             if ($change['type'] === 'method') {
                 $id = $this->method($change['class'], $change['method'], 0, $change['change']);
                 $frontier[$id] = [$change['class'], $change['method']];
+            } elseif ($change['type'] === 'template') {
+                $this->template($change['file'], 0, 1, $change['change']);
+                $templates = true;
             } else {
                 $this->declaration($change, $frontier);
             }
@@ -110,8 +113,7 @@ final class Analyzer
                 }
                 $shown[$bucket][$caller] = true;
                 if ($call['method'] === null) {
-                    $graph->node($caller, $level, 'template', ['label' => basename($caller), 'context' => dirname($caller),
-                        'file' => $caller, 'line' => $call['line']]);
+                    $this->template($caller, $level, $call['line']);
                 } else {
                     $this->method($call['class'], $call['method'], $level, null, $test ? 'test' : null);
                     if (!$test && $graph->nodes[$caller]['level'] === $level) {
@@ -133,6 +135,9 @@ final class Analyzer
         foreach ($this->classes->parseErrors + $this->wiring->errors as $file => $error) {
             $graph->warnings[] = "$file could not be read: $error";
         }
+        if (isset($templates)) {
+            $graph->warnings[] = 'The graph does not follow what renders a changed template.';
+        }
         $graph->warnings[] = self::LIMITS;
         $graph->check = (new Checklist($this->project))->build($graph);
         return $graph;
@@ -144,7 +149,7 @@ final class Analyzer
         $disabled = array_diff_key($this->project->modules(), array_filter($this->project->moduleOrder()));
         $result = [];
         foreach ($changes as $change) {
-            $file = $change['declaration']['file'] ?? $this->classes->get($change['class'] ?? '')?->file;
+            $file = $change['file'] ?? $change['declaration']['file'] ?? $this->classes->get($change['class'] ?? '')?->file;
             foreach ($file ? $disabled : [] as $module => $directory) {
                 if (str_starts_with($this->project->relative($file) . '/', $this->project->relative($directory) . '/')) {
                     $result[$module] = $module;
@@ -391,6 +396,12 @@ final class Analyzer
             'line' => $declaring?->methods[strtolower($method)]['start'],
             'entry' => array_values(array_unique($entry))] + $this->classData($class));
         return $id;
+    }
+
+    private function template(string $file, int $level, int $line, ?string $change = null): void
+    {
+        $this->graph->node($file, $level, 'template', ['label' => basename($file), 'context' => dirname($file),
+            'file' => $change === 'removed' ? null : $file, 'line' => $line, 'change' => $change]);
     }
 
     private function classData(string $class): array

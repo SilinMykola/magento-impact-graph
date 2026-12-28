@@ -622,6 +622,52 @@ XML,
         self::assertSame([['cart > adds', false, [$template]]], $this->brief($this->e2e([['cart', 'adds']], [$template => [2 => [0]]])['tests']));
     }
 
+    public function testE2eTestsOfAChangedTemplate(): void
+    {
+        [$changed, $removed, $old, $new, $html, $added] = array_map(static fn($name) => "app/code/Acme/Demo/view/frontend/templates/$name.phtml",
+            ['changed', 'removed', 'old', 'new', 'html', 'added']);
+        foreach ([$changed, $removed, $old, $html] as $template) {
+            $this->write($template, "<p>$template</p>\n<?= 1 ?>\n");
+        }
+        $this->commit();
+        $this->write($changed, "<p>A line above</p>\n<p>$changed</p>\n<?= 1 ?>\n");
+        $this->write($html, "<p>Other text</p>\n");
+        $this->write($added, "<?= 1 ?>\n");
+        unlink("$this->root/$removed");
+        rename("$this->root/$old", "$this->root/$new");
+        $this->git('add', '-A');
+        $attempts = array_map(static fn($name) => ['cart', $name], ['changed', 'removed', 'old', 'new']);
+        $graph = $this->analyzer()->diff('HEAD', 2, $this->coverage($attempts, [$changed => [2 => [0]], $removed => [2 => [1]], $old => [2 => [2]], $new => [2 => [3]]], measured: [$html => []]));
+
+        self::assertEqualsCanonicalizing([$changed, $removed, $new, $html, $added], $this->changed($graph));
+        self::assertSame([], $graph->skipped);
+        self::assertSame(['changed', 'removed', 'added'], array_map(static fn($id) => $graph->nodes[$id]['change'], [$changed, $removed, $added]));
+        self::assertSame(['kind' => 'template', 'label' => 'changed.phtml', 'file' => $changed], array_intersect_key($graph->nodes[$changed], ['kind' => 0, 'label' => 0, 'file' => 0]));
+        self::assertEqualsCanonicalizing([['cart > changed', true, [$changed]], ['cart > removed', true, [$removed]], ['cart > old', true, [$new]]],
+            $this->brief($graph->check['e2e']['tests']));
+        self::assertEqualsCanonicalizing([['method' => $added, 'reason' => EndToEndTests::IS_NEW], ['method' => $html, 'reason' => EndToEndTests::NOT_IN_REPORT]],
+            $graph->check['e2e']['without']);
+        self::assertNull($graph->nodes[$removed]['file'], 'no link to a file that is gone');
+        self::assertSame(1, $graph->nodes[$changed]['coverage']['tests']);
+        self::assertNull($graph->nodes[$added]['coverage']);
+    }
+
+    public function testDiffWithATemplateDoesNotSayWhatItDidNotLookUp(): void
+    {
+        $template = 'app/code/Acme/Demo/view/frontend/templates/changed.phtml';
+        $this->write($template, "<?= 1 ?>\n");
+        $this->write('app/etc/config.php', "<?php return ['modules' => ['Acme_Demo' => 0]];");
+        $this->git('add', '-A');
+        $graph = $this->analyzer()->diff('HEAD');
+        $text = (new TextRenderer())->render($graph);
+
+        self::assertStringContainsString("## Added: $template", $text);
+        self::assertStringNotContainsString('nothing found that depends on it', $text);
+        self::assertStringContainsString('does not follow what renders a changed template', $text);
+        self::assertSame([], $graph->check['untested'], 'PHPUnit tests do not call templates');
+        self::assertStringContainsString('Acme_Demo is disabled', implode($graph->warnings));
+    }
+
     public function testE2eTestsOfACallerAreLessExact(): void
     {
         $this->replace('Model/Foo.php', 'return $id;', 'return 2 * $id;');
@@ -1079,7 +1125,7 @@ XML,
     public function testMarkdownShortensLongListsAndSaysWhenThereIsNothing(): void
     {
         $graph = new Graph();
-        self::assertSame("No changed methods or XML declarations were found.\n", (new MarkdownRenderer())->render($graph));
+        self::assertSame("No changed methods, templates or XML declarations were found.\n", (new MarkdownRenderer())->render($graph));
         $graph->node('a.xml', 0, 'xml', []);
         self::assertSame("No tests for this change and no ways into the affected code were found.\n", (new MarkdownRenderer())->render($graph));
         $graph->check = ['untested' => array_map(static fn($i) => "A::m$i", range(1, 23))];

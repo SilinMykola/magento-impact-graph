@@ -2,13 +2,18 @@
 <?php
 declare(strict_types=1);
 
-use ImpactGraph\{Analyzer, CoverageReport, HtmlRenderer, MarkdownRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, HtmlRenderer, MarkdownRenderer, TextRenderer};
+use ImpactGraph\Magento\{McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest};
 
 foreach ([$_composer_autoload_path ?? '', __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
     if ($autoload && is_file($autoload)) {
         require $autoload;
         break;
     }
+}
+if (!class_exists(Analyzer::class)) {
+    fwrite(STDERR, 'The packages of this tool are not installed. Run: composer install --no-dev --working-dir=' . escapeshellarg(dirname(__DIR__)) . "\n");
+    exit(1);
 }
 ini_set('memory_limit', '2G');
 ini_set('display_errors', 'stderr');

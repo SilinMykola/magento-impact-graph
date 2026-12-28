@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace ImpactGraph;
 
-/** Access to git. The methods with a name only read; {@see PullRequest} also writes, in its own copy. */
+/** Access to git. The methods with a name only read; the command "pr" also writes, in its own copy. */
 final class Git
 {
     public function __construct(private readonly string $root)

@@ -24,7 +24,7 @@ jobs:
             echo "::error::main takes only a release branch, for example 0.3.0. Open this pull request against develop."
             exit 1
           fi
-          if ! grep -qF "'version' => '$BRANCH'" src/McpServer.php; then
-            echo "::error::The version in src/McpServer.php is not $BRANCH."
+          if ! grep -qF "'version' => '$BRANCH'" src/Magento/McpServer.php; then
+            echo "::error::The version in src/Magento/McpServer.php is not $BRANCH."
             exit 1
           fi

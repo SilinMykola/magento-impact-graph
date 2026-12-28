@@ -7,13 +7,11 @@ namespace ImpactGraph;
 final class CallFinder
 {
     private readonly TypeResolver $types;
-    /** @var array<string, array<string, string>>|null class => classes passed to it in di.xml */
-    private ?array $configured = null;
 
     public function __construct(
         private readonly Project $project,
         private readonly ClassRepository $classes,
-        private readonly Wiring $wiring
+        private readonly Rules $rules
     ) {
         $this->types = new TypeResolver($classes);
     }
@@ -119,54 +117,7 @@ final class CallFinder
         if (!$this->classes->isA($target, $receiver) || !$this->classes->declaring($receiver, $method)) {
             return null;
         }
-        // The caller knows only a parent or an interface. It is certain when di.xml gives this caller the target...
-        if ($caller && $this->isGiven($caller, $receiver, $target, $method)) {
-            return ['via' => $receiver, 'certain' => true];
-        }
-        // ...or maps that type to the target.
-        foreach ($this->wiring->preferenceFor[$receiver] ?? [] as $implementation) {
-            $implementation = $this->wiring->base($implementation);
-            if ($this->classes->isA($implementation, $target)
-                && $this->classes->declaring($implementation, $method)?->name === $target
-            ) {
-                return ['via' => $receiver, 'certain' => true];
-            }
-        }
-        return ['via' => $receiver, 'certain' => false];
-    }
-
-    /** Does di.xml pass the target to every constructor parameter of the caller that has the receiver's type? */
-    private function isGiven(string $caller, string $receiver, string $target, string $method): bool
-    {
-        $constructor = $this->classes->declaring($caller, '__construct')?->methods['__construct']['params'] ?? [];
-        $sameType = array_unique(array_column(array_filter($constructor, static fn($param) => $param[0] === $receiver), 2));
-        $hits = $matching = 0;
-        foreach ($this->given($caller) as $parameter => $values) {
-            if ($sameType && !in_array($parameter, $sameType, true)) {
-                continue;
-            }
-            $values = array_filter($values, fn($value) => $this->classes->isA($value, $receiver));
-            $matching += $values ? 1 : 0;
-            $hits += array_filter($values, fn($value) => $this->classes->isA($value, $target)
-                && $this->classes->declaring($value, $method)?->name === $target) ? 1 : 0;
-        }
-        return $hits > 0 && $hits === $matching && count($sameType) <= $matching;
-    }
-
-    /** @return array<string, array<string, string>> constructor parameter => classes that di.xml passes to a class or to a virtual type of it */
-    private function given(string $class): array
-    {
-        if ($this->configured === null) {
-            $this->configured = [];
-            foreach ($this->wiring->arguments as $receiver => $arguments) {
-                foreach ($arguments as $argument) {
-                    $value = $this->wiring->base($argument['value']);
-                    if (str_contains($value, '\\')) {
-                        $this->configured[$this->wiring->base($receiver)][explode('/', $argument['path'])[0]][$value] = $value;
-                    }
-                }
-            }
-        }
-        return $this->configured[$class] ?? [];
+        // The caller knows only a parent or an interface.
+        return ['via' => $receiver, 'certain' => $this->rules->isCertain($caller, $receiver, $target, $method)];
     }
 }

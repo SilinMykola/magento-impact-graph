@@ -43,7 +43,7 @@ final class Checklist
         sort($tests);
         $commands = [];
         foreach ($tests as $test) {
-            [$kind, $command] = $this->command($test);
+            [$kind, $command] = $this->project->testCommand($test);
             $commands[] = ['kind' => $kind, 'command' => $command, 'file' => $test];
         }
         return ['entryPoints' => $entryPoints, 'commands' => $commands, 'untested' => $untested];
@@ -63,29 +63,5 @@ final class Checklist
             }
         }
         return false;
-    }
-
-    /** @return array{string, ?string} kind of test and the command that runs it from the Magento root */
-    private function command(string $file): array
-    {
-        if (preg_match('~^dev/tests/(integration|api-functional|setup-integration)/(testsuite/.+)$~', $file, $m)) {
-            $config = $m[1] !== 'api-functional' ? 'phpunit.xml'
-                : (str_starts_with($m[2], 'testsuite/Magento/GraphQl') ? 'phpunit_graphql.xml' : 'phpunit_rest.xml');
-            $config = $this->config("dev/tests/$m[1]", $config);
-            return [$m[1], 'cd ' . escapeshellarg("dev/tests/$m[1]") . " && ../../../vendor/bin/phpunit -c $config " . escapeshellarg($m[2])];
-        }
-        if (str_contains($file, '/Test/Integration/')) {
-            return ['integration', "cd 'dev/tests/integration' && ../../../vendor/bin/phpunit -c " . $this->config('dev/tests/integration', 'phpunit.xml')
-                . ' ' . escapeshellarg("../../../$file")];
-        }
-        return preg_match('~/Test/Unit/|^(lib/internal|setup|dev/tests/unit)/~', $file)
-            ? ['unit', 'vendor/bin/phpunit -c dev/tests/unit/' . $this->config('dev/tests/unit', 'phpunit.xml') . ' ' . escapeshellarg($file)]
-            : ['other', null];
-    }
-
-    /** Your own configuration if there is one, otherwise the one from the distribution. */
-    private function config(string $directory, string $name): string
-    {
-        return is_file("{$this->project->root}/$directory/$name") ? $name : "$name.dist";
     }
 }

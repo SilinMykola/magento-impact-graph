@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace ImpactGraph;
+namespace ImpactGraph\Magento;
+
+use ImpactGraph\Git;
 
 /** A GitHub pull request, merged with its base branch, in a temporary copy of the project. The project is only read. */
 final class PullRequest

@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace ImpactGraph;
+namespace ImpactGraph\Magento;
+
+use ImpactGraph\{Graph, Sections};
 
 /** The map of a project as text. Core modules are only counted: their links would fill thousands of lines. */
 final class ProjectTextRenderer

@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace ImpactGraph;
+namespace ImpactGraph\Magento;
+
+use ImpactGraph\ClassRepository;
 
 /** The order in which Magento runs the plugins of a method. Follows PluginListGenerator and Interceptor of the framework. */
 final class PluginOrder

@@ -41,7 +41,7 @@ final class McpServer
                 'protocolVersion' => in_array($params['protocolVersion'] ?? '', self::VERSIONS, true)
                     ? $params['protocolVersion'] : self::VERSIONS[0],
                 'capabilities' => ['tools' => new \stdClass()],
-                'serverInfo' => ['name' => 'magento-impact-graph', 'version' => '0.1.0'],
+                'serverInfo' => ['name' => 'magento-impact-graph', 'version' => '0.2.0'],
             ],
             'ping' => new \stdClass(),
             'tools/list' => ['tools' => $this->tools()],

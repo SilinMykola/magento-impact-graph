@@ -686,6 +686,42 @@ XML,
         self::assertArrayNotHasKey('e2e', $this->analyzer()->symbol('Acme\Demo\Model\Foo')->check);
     }
 
+    public function testE2eTestsOfASymbolWithUncommittedChanges(): void
+    {
+        // The change moves load() from lines 5-8 to 8-11, and other() was on line 9.
+        $this->replace('Model/Foo.php', '    public function load(', "    // one\n    // two\n    // three\n    public function load(");
+        $report = $this->coverage([['cart', 'adds'], ['cart', 'removes']], [self::FOO => [6 => [0], 9 => [1]]]);
+        $tests = fn(): array => $this->brief($this->analyzer()->symbol('Acme\Demo\Model\Foo::load', 2, $report)->check['e2e']['tests']);
+
+        self::assertSame([['cart > adds', true, ['Acme\Demo\Model\Foo::load']]], $tests());
+
+        // Without git there is only the current code.
+        exec('rm -rf ' . escapeshellarg("$this->root/.git"));
+        self::assertSame([['cart > removes', true, ['Acme\Demo\Model\Foo::load']]], $tests());
+    }
+
+    public function testE2eFilesOfDifferentRunsAreRefused(): void
+    {
+        $this->coverage([['cart', 'adds']], []);
+        $php = "$this->root/coverage/attribution/php.json";
+        file_put_contents($php, str_replace('"run":"r"', '"run":"next"', (string)file_get_contents($php)));
+
+        $this->expectExceptionMessage('different runs');
+        new CoverageReport("$this->root/coverage");
+    }
+
+    public function testE2eProjectCanBeCalledZero(): void
+    {
+        $this->coverage([['cart', 'adds'], ['cart', 'removes']], [self::FOO => [6 => [0, 1]]]);
+        $index = "$this->root/coverage/attribution/index.json";
+        $data = json_decode((string)file_get_contents($index), true);
+        [$data['attempts'][0]['project'], $data['attempts'][1]['project']] = ['0', ''];
+        file_put_contents($index, json_encode($data));
+
+        self::assertSame(['0', null], array_column($this->analyzer()->symbol('Acme\Demo\Model\Foo::load', 2,
+            new CoverageReport("$this->root/coverage"))->check['e2e']['tests'], 'project'));
+    }
+
     public function testE2eReportOfAnotherFormatIsRefused(): void
     {
         $this->coverage([['cart', 'adds']], []);
@@ -717,7 +753,7 @@ XML,
             self::assertStringContainsString('not that a test checked the result', $text);
         }
         self::assertSame('cart > adds', json_decode($run('--format=json'), true)['check']['e2e']['tests'][0]['title']);
-       
+
         self::assertStringContainsString('"title":"cart \u003E adds"', $run('--format=html'));
     }
 

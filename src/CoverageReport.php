@@ -18,11 +18,15 @@ final class CoverageReport
     public function __construct(string $directory)
     {
         $index = $this->read($directory, 'index.json');
-        $this->files = $this->read($directory, 'php.json')['files'];
+        $php = $this->read($directory, 'php.json');
+        if ($php['run'] !== $index['run']) {
+            throw new \RuntimeException("The files in $directory/attribution are from different runs. Try again when MageLens has finished.");
+        }
+        $this->files = $php['files'];
         $this->startedAt = $index['attempts'][0]['startedAt'];
         foreach ($index['attempts'] as $attempt) {
             $this->tests[] = ['runner' => $attempt['runner'], 'spec' => $attempt['spec'], 'title' => implode(' > ', $attempt['test']),
-                'project' => $attempt['project'] ?: null];
+                'project' => $attempt['project'] === '' ? null : $attempt['project']];
         }
     }
 

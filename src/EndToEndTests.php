@@ -20,15 +20,15 @@ final class EndToEndTests
      * The report knows line numbers, so methods are looked up as they were before the change.
      *
      * @param array<string, array{path: ?string, classes: list<ClassInfo>}> $changed see ChangeDetector::$before
-     * @param string|null $commit the base of the change; null if there is no change
+     * @param string|null $commit the version before the change; null without git
      */
     public function __construct(
         private readonly CoverageReport $report,
         private readonly ClassRepository $classes,
         private readonly Project $project,
         private readonly Git $git,
-        private readonly array $changed = [],
-        private readonly ?string $commit = null
+        private readonly array $changed,
+        private readonly ?string $commit
     ) {
         foreach ($changed as ['path' => $path, 'classes' => $infos]) {
             foreach ($infos as $class) {

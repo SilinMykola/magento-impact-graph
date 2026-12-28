@@ -53,7 +53,16 @@ final class Analyzer
         $graph = $this->analyze($changes, $depth);
         $graph->title = "Impact of $symbol";
         if ($coverage) {
-            (new EndToEndTests($coverage, $this->classes, $this->project, new Git($this->project->root)))->addTo($graph);
+            $git = new Git($this->project->root);
+            $detector = new ChangeDetector($this->project, $this->classes, $git);
+            $commit = null;
+            try {
+                $commit = $git->mergeBase('HEAD');
+                $detector->detect($commit);
+            } catch (\RuntimeException) {
+                // Without git the current code is all there is.
+            }
+            (new EndToEndTests($coverage, $this->classes, $this->project, $git, $detector->before, $commit))->addTo($graph);
         }
         return $graph;
     }

@@ -65,7 +65,7 @@ You get the same report for a pull request without switching branches. Run it in
 
 - The code goes into a temporary copy that is deleted at the end. Your branch, your files and your `.git` stay as they are. The copy of Magento Open Source needs about 300 MB of disk space.
 - The pull request is analysed as GitHub merges it with the base branch. A pull request that is already merged has no such version: use `diff` for it.
-- Packages in `vendor` and the list of modules come from your project, also if the pull request changes `composer.lock`.
+- Packages in `vendor` and the list of modules come from your project, unless they are in git and the pull request changes or deletes them. A change in `composer.lock` alone does not install other packages.
 - Links in the HTML page open the files of your project. The line numbers are those of the pull request.
 
 ### Which E2E tests to run

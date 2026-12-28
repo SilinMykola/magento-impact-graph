@@ -921,6 +921,30 @@ XML,
         self::assertSame(['.', '..'], scandir($outside));
     }
 
+    public function testPullRequestCannotStartFilterCommandsOfTheUser(): void
+    {
+        $this->pullRequest(fn() => $this->write('.gitattributes', '* filter=mine'));
+        $github = "$this->root-github";
+        file_put_contents("$github/gitconfig", "[filter \"mine\"]\n\tsmudge = \"touch $github/started; cat\"\n");
+        putenv("GIT_CONFIG_GLOBAL=$github/gitconfig");
+        try {
+            (new PullRequest($this->root, 5))->remove();
+        } finally {
+            putenv('GIT_CONFIG_GLOBAL');
+        }
+
+        self::assertFileDoesNotExist("$github/started");
+    }
+
+    public function testOtherUsersCannotReadTheCopy(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $pullRequest = new PullRequest($this->root, 5);
+
+        self::assertSame(0700, fileperms($pullRequest->root) & 0777);
+        $pullRequest->remove();
+    }
+
     public function testPullRequestCommandNamesTheRequestAndLinksToTheProject(): void
     {
         $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
@@ -949,14 +973,17 @@ XML,
         $this->git('clone', '-q', $project, "$github/work");
         $this->git('init', '-q', '--bare', "$github/github.git");
         $this->root = "$github/work";
-        $this->git('checkout', '-qb', 'pr');
-        $change();
-        $this->git('add', '-A', '-f');
-        $this->commit();
-        $this->git('checkout', '-q', '-');
-        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'merge', '-q', '--no-ff', '-m', 'x', 'pr');
-        $this->git('push', '-q', "$github/github.git", 'pr:refs/pull/5/head', 'HEAD:refs/pull/5/merge');
-        $this->root = $project;
+        try {
+            $this->git('checkout', '-qb', 'pr');
+            $change();
+            $this->git('add', '-A', '-f');
+            $this->commit();
+            $this->git('checkout', '-q', '-');
+            $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'merge', '-q', '--no-ff', '-m', 'x', 'pr');
+            $this->git('push', '-q', "$github/github.git", 'pr:refs/pull/5/head', 'HEAD:refs/pull/5/merge');
+        } finally {
+            $this->root = $project;
+        }
         $this->git('remote', 'add', 'origin', "$github/github.git");
     }
 

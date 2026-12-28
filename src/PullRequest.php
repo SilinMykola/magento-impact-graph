@@ -27,9 +27,15 @@ final class PullRequest
         $this->directory = (realpath(sys_get_temp_dir()) ?: sys_get_temp_dir()) . '/impact-graph-pr-' . bin2hex(random_bytes(6));
         $this->root = $this->directory . ($folder === '' ? '' : "/$folder");
         $this->removeAtExit();
-        // The code is somebody else's: run no hooks, and create no links that lead out of the copy.
+        // The temporary folder can be shared, the code can be private.
+        if (!@mkdir($this->directory, 0700)) {
+            throw new \RuntimeException("Cannot create $this->directory");
+        }
+        // The code is somebody else's: run no hooks and no filters, and create no links that lead out of the copy.
         $git->run('clone', '-q', '--shared', '--no-checkout', '-c', 'core.hooksPath=/dev/null', '-c', 'core.symlinks=false',
             '-c', 'checkout.workers=0', $repository, $this->directory);
+        @mkdir("$this->directory/.git/info");
+        file_put_contents("$this->directory/.git/info/attributes", "* -filter\n");
         $copy = new Git($this->directory);
         $this->base = $this->fetch($copy, $number, $remote, $url);
         $copy->run('checkout', '-q', '--detach', self::MERGE);

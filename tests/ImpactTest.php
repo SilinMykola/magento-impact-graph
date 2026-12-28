@@ -722,6 +722,76 @@ XML,
             new CoverageReport("$this->root/coverage"))->check['e2e']['tests'], 'project'));
     }
 
+    public function testCoverageOfEveryBox(): void
+    {
+        $consumer = 'app/code/Acme/Demo/Model/Consumer.php';
+        $plugin = 'app/code/Acme/Demo/Plugin/FooPlugin.php';
+        // The second attempt is a retry of the first. Line 9 of the consumer ran outside of any test.
+        $report = $this->coverage([['cart', 'adds'], ['cart', 'adds'], ['cart', 'removes']], [self::FOO => [6 => [0, 1, 2]], $consumer => [9 => ['unattributed']]],
+            '2099-01-01T00:00:00.000Z', [self::FOO => [7, 9], $plugin => [2], 'app/code/Acme/Demo/Api/FooInterface.php' => [], 'app/code/Acme/Demo/Test/Unit/FooTest.php' => [5]]);
+        $nodes = $this->analyzer()->symbol('Acme\Demo\Model\Foo::load', 2, $report)->nodes;
+
+        self::assertSame(['tests' => 2, 'lines' => 1, 'of' => 2, 'changedAfterRun' => false], $nodes['Acme\Demo\Model\Foo::load']['coverage']);
+        self::assertSame(['tests' => 0, 'lines' => 0, 'of' => 1, 'changedAfterRun' => false], $nodes['Acme\Demo\Model\Consumer::viaInterface']['coverage']);
+        self::assertSame(['tests' => 0, 'lines' => 0, 'of' => 1, 'changedAfterRun' => false], $nodes['Acme\Demo\Plugin\FooPlugin::afterLoad']['coverage']);
+        self::assertNull($nodes['Acme\Demo\Observer\Log::execute']['coverage'], 'not in the report');
+        self::assertNull($nodes['Acme\Demo\Test\Unit\FooTest::testLoad']['coverage'], 'a test is not what E2E tests cover');
+        foreach ($this->analyzer()->symbol('Acme\Demo\Model\Foo::load')->nodes as $node) {
+            self::assertArrayNotHasKey('coverage', $node);
+        }
+    }
+
+    public function testCoverageIsThatOfTheCodeBeforeTheChange(): void
+    {
+        // The change moves load() from lines 5-8 to 6-9, and other() was on line 9.
+        $this->replace('Model/Foo.php', '    public function load(', "    // one\n    public function load(");
+        $this->replace('Model/Foo.php', 'return $id;', 'return 2 * $id;');
+        $this->replace('Model/Bar.php', 'class Bar {', "class Bar {\n    public function fresh() { return 1; }\n");
+        $report = $this->coverage([['cart', 'adds']], [self::FOO => [6 => [0], 7 => [0], 9 => [0]], 'app/code/Acme/Demo/Model/Bar.php' => [2 => [0]]]);
+        $nodes = $this->analyzer()->diff('HEAD', 2, $report)->nodes;
+
+        self::assertSame(['tests' => 1, 'lines' => 2, 'of' => 2, 'changedAfterRun' => true], $nodes['Acme\Demo\Model\Foo::load']['coverage']);
+        self::assertNull($nodes['Acme\Demo\Model\Bar::fresh']['coverage'], 'new, so the report cannot know it');
+    }
+
+    public function testE2eFileInWhichNothingRan(): void
+    {
+        $this->replace('Model/Foo.php', 'return $id;', 'return 2 * $id;');
+        $e2e = $this->e2e([['cart', 'adds']], ['app/code/Acme/Demo/Model/Consumer.php' => [9 => [0]]], measured: [self::FOO => [6, 7]]);
+
+        self::assertSame([], $e2e['tests']);
+        self::assertSame([['method' => 'Acme\Demo\Model\Foo::load', 'reason' => EndToEndTests::NOT_RUN]], $e2e['without']);
+        self::assertSame([self::FOO], $e2e['changedAfterRun']);
+    }
+
+    public function testE2eTestsOfAnInterfaceComeFromTheCodeThatUsesIt(): void
+    {
+        $interface = 'app/code/Acme/Demo/Api/FooInterface.php';
+        $this->replace('Api/FooInterface.php', 'load(int $id)', 'load(int $id, bool $force = false)');
+        $e2e = $this->e2e([['cart', 'adds']], ['app/code/Acme/Demo/Model/Consumer.php' => [9 => [0]]], measured: [$interface => []]);
+
+        self::assertSame([['method' => 'Acme\Demo\Api\FooInterface::load', 'reason' => EndToEndTests::NOT_IN_REPORT]], $e2e['without']);
+        self::assertSame([['cart > adds', false, ['Acme\Demo\Model\Consumer::viaInterface']]], $this->brief($e2e['tests']));
+    }
+
+    public function testE2eLinesOfAnotherRunAreRefused(): void
+    {
+        $this->coverage([['cart', 'adds']], [self::FOO => [6 => [0]]]);
+        $this->write('coverage/php/line-coverage.json', json_encode([self::FOO => ['7' => 1]]));
+
+        $this->expectExceptionMessage('different runs');
+        new CoverageReport("$this->root/coverage");
+    }
+
+    public function testE2eReportWithoutLinesIsRefused(): void
+    {
+        $this->coverage([['cart', 'adds']], []);
+        unlink("$this->root/coverage/php/line-coverage.json");
+
+        $this->expectExceptionMessage('php/line-coverage.json');
+        new CoverageReport("$this->root/coverage");
+    }
+
     public function testE2eReportOfAnotherFormatIsRefused(): void
     {
         $this->coverage([['cart', 'adds']], []);
@@ -754,7 +824,9 @@ XML,
         }
         self::assertSame('cart > adds', json_decode($run('--format=json'), true)['check']['e2e']['tests'][0]['title']);
 
-        self::assertStringContainsString('"title":"cart \u003E adds"', $run('--format=html'));
+        $page = $run('--format=html');
+        self::assertStringContainsString('"title":"cart \u003E adds"', $page);
+        self::assertStringContainsString('"coverage":{"tests":1,"lines":1,"of":1,', $page);
     }
 
     public function testPullRequestIsComparedWithItsBaseAndNotWithLocalWork(): void
@@ -1168,8 +1240,9 @@ XML]));
      *
      * @param list<list<string>> $attempts title paths
      * @param array<string, array<int, list<int|string>>> $lines file => line => positions of attempts, or "unattributed"
+     * @param array<string, list<int>> $measured file => lines that did not run
      */
-    private function coverage(array $attempts, array $lines, string $startedAt = '2026-01-01T00:00:00.000Z'): CoverageReport
+    private function coverage(array $attempts, array $lines, string $startedAt = '2026-01-01T00:00:00.000Z', array $measured = []): CoverageReport
     {
         $records = [];
         foreach ($attempts as $i => $test) {
@@ -1180,12 +1253,17 @@ XML]));
         $files = array_map(static fn($byLine) => array_map(static fn($owners) => (object)array_fill_keys($owners, 1), $byLine), $lines);
         $this->write('coverage/attribution/index.json', json_encode(['schemaVersion' => 1, 'run' => 'r', 'attempts' => $records, 'collectors' => new \stdClass()]));
         $this->write('coverage/attribution/php.json', json_encode(['schemaVersion' => 1, 'run' => 'r', 'files' => (object)array_map(static fn($l) => (object)$l, $files)]));
+        $all = [];
+        foreach (array_keys($lines + $measured) as $file) {
+            $all[$file] = (object)(array_fill_keys(array_keys($lines[$file] ?? []), 1) + array_fill_keys($measured[$file] ?? [], 0));
+        }
+        $this->write('coverage/php/line-coverage.json', json_encode((object)$all));
         return new CoverageReport("$this->root/coverage");
     }
 
-    private function e2e(array $attempts, array $lines, string $startedAt = '2026-01-01T00:00:00.000Z'): array
+    private function e2e(array $attempts, array $lines, string $startedAt = '2026-01-01T00:00:00.000Z', array $measured = []): array
     {
-        return $this->analyzer()->diff('HEAD', 2, $this->coverage($attempts, $lines, $startedAt))->check['e2e'];
+        return $this->analyzer()->diff('HEAD', 2, $this->coverage($attempts, $lines, $startedAt, $measured))->check['e2e'];
     }
 
     private function brief(array $tests): array

@@ -52,6 +52,7 @@ pre { margin: 4px 0; padding: 7px 9px; background: var(--bg); border: 1px solid 
   <h1>{{title}}</h1><span id="counts"></span>
   <input type="search" id="search" placeholder="Find a class or method" aria-label="Find a class or method">
   <span class="views" role="group" aria-label="View"><button id="asLayers">Steps</button><button id="asNetwork">Network</button></span>
+  <span class="views" role="group" aria-label="Color" id="colors" hidden><button id="byKind">Kind</button><button id="byCoverage">E2E coverage</button></span>
   <span id="filters"><label><input type="checkbox" id="tests" checked> Tests</label>
   <label><input type="checkbox" id="possible" checked> Possible links</label></span>
   <span id="mapFilters" hidden><label><input type="checkbox" id="core"> Magento core</label>
@@ -73,7 +74,13 @@ let NODE_W = 290, GAP_X = 100, network = false;
 const NODE_H = 66, GAP_Y = 14, TOP = 46, LEFT = 24;
 const COLORS = { plugin: 'plugin', event: 'event', observer: 'event', interface: 'interface', test: 'test', template: 'interface', target: 'plugin', route: 'changed', xml: 'test', module: 'interface', virtual: 'interface' };
 const PROJECT = G.view === 'project', MODULE = G.view === 'module' || PROJECT;
-const color = n => `var(--${n.level === 0 && !MODULE ? 'changed' : COLORS[n.kind] || 'method'})`;
+// The same colors on light and dark: they were checked for contrast and for color blindness.
+const COVERAGE = { all: ['E2E tests ran every line', '#0a9a7f'], part: ['E2E tests ran some lines', '#c98500'], none: ['No E2E test ran it', '#d92d2d'], unknown: ['No data', '#8a94a6'] };
+const coverage = n => COVERAGE[!n.coverage ? 'unknown' : !n.coverage.lines ? 'none' : n.coverage.lines < n.coverage.of ? 'part' : 'all'];
+const count = (number, word) => `${number} ${word}${number === 1 ? '' : 's'}`;
+const coverageText = n => (n.coverage?.lines ? `${count(n.coverage.tests, 'test')}, ${n.coverage.lines} of ${count(n.coverage.of, 'line')}` : coverage(n)[0]) + (n.coverage?.changedAfterRun ? ', file changed since' : '');
+let byCoverage = false;
+const color = n => byCoverage ? coverage(n)[1] : `var(--${n.level === 0 && !MODULE ? 'changed' : COLORS[n.kind] || 'method'})`;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 // The network view can have more detail: every class instead of folders.
 const data = () => network && G.network || G;
@@ -144,7 +151,7 @@ function drawSteps() {
     const p = pos.get(n.id), first = edges.find(e => e.to === n.id);
     const card = el('button', { className: 'node', title: n.id, onclick: () => pick(n.id), ondblclick: () => open(n) }, el('b', { textContent: n.label }),
       el('small', { textContent: n.context || '' }),
-      el('small', { className: 'entry', textContent: n.entry[0] || (n.level ? (first && !MODULE ? first.relation + (first.certain ? '' : ', possible') : '') : MODULE ? '' : n.change || 'changed') }));
+      byCoverage ? el('small', { textContent: coverageText(n) }) : el('small', { className: 'entry', textContent: n.entry[0] || (n.level ? (first && !MODULE ? first.relation + (first.certain ? '' : ', possible') : '') : MODULE ? '' : n.change || 'changed') }));
     card.style.cssText = `left:${p.x}px;top:${p.y}px;width:${NODE_W}px;height:${NODE_H}px;--c:${color(n)}`;
     n.card = card; stage.append(card);
   }
@@ -197,6 +204,7 @@ function details(n) {
   if (PROJECT) return moduleDetails(n);
   const row = (e, other, verb) => el('li', {}, `${verb} ${other}`, el('br'), [e.note, e.via && `through ${e.via}`, !e.certain && 'possible, not certain'].filter(Boolean).join('; '), place(e));
   $('info').replaceChildren(el('h2', { textContent: name(n.id) }), el('div', {}, place(n)),
+    ...(n.coverage ? section('E2E coverage', [el('li', { textContent: coverageText(n) })]) : []),
     ...order(n), ...conflicts(G.conflicts.filter(c => [c.for, c.winner.type, ...c.others.map(o => o.type)].some(t => n.id === t || n.id.startsWith(t + '::')))),
     ...section('Entry points', n.entry.map(t => el('li', { textContent: t }))),
     ...section(MODULE ? 'Leads to' : 'Affects', view.edges.filter(e => e.from === n.id).map(e => row(e, name(e.to), e.relation))),
@@ -243,6 +251,7 @@ const FAMILIES = new Map();
 if (PROJECT) for (const n of G.nodes) if (n.kind === 'core') { const f = n.id.replace(/^Magento_/, '').match(/^(ReCaptcha|[A-Z]+[a-z]*)/)?.[0] || n.id; n.family = f; FAMILIES.set(f, (FAMILIES.get(f) || 0) + 1); }
 function groupOf(n) {
   if (PROJECT) return n.kind === 'module' ? n.context : FAMILIES.get(n.family) > 5 ? `Magento ${n.family}*` : 'Magento, other';
+  if (byCoverage) return coverage(n)[0];
   if (!MODULE) return KINDS[n.level === 0 ? 'changed' : COLORS[n.kind] || 'method'][0];
   if (n.id.startsWith('needs:')) return 'Other modules';
   if (n.level === 0 || n.kind === 'event') return STARTS[n.kind] || STARTS.interface;
@@ -253,7 +262,7 @@ function groupOf(n) {
 function drawNetwork() {
   const counts = new Map();
   view.nodes.forEach(n => { n.group = groupOf(n); counts.set(n.group, (counts.get(n.group) || 0) + 1); });
-  groups = new Map([...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name, count], i) => [name, { count, color: MODULE ? HUES[i] || `hsl(${i * 137.5 % 360} 45% 62%)` : Object.values(KINDS).find(k => k[0] === name)[1] }]));
+  groups = new Map([...counts].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([name, count], i) => [name, { count, color: MODULE ? HUES[i] || `hsl(${i * 137.5 % 360} 45% 62%)` : Object.values(byCoverage ? COVERAGE : KINDS).find(k => k[0] === name)[1] }]));
   const nodes = view.nodes.filter(n => !hiddenGroups.has(n.group)), byId = new Map(nodes.map(n => [n.id, n]));
   const edges = view.edges.filter(e => byId.has(e.from) && byId.has(e.to) && e.from !== e.to);
   view = { nodes, edges };
@@ -369,7 +378,7 @@ net.onpointerdown = e => {
   };
   net.onpointerup = net.onpointercancel = () => { net.onpointermove = hover; net.onpointerup = net.onpointercancel = null; held = null; if (!moved) pick(n && n.id !== picked ? n.id : null); wake(); };
 };
-const hover = e => { const n = at(e); if (n === over) return; over = n; net.title = n ? n.id : ''; net.classList.toggle('over', !!n); paint(); };
+const hover = e => { const n = at(e); if (n === over) return; over = n; net.title = !n ? '' : byCoverage ? `${n.id}\n${coverageText(n)}` : n.id; net.classList.toggle('over', !!n); paint(); };
 net.onpointermove = hover; net.onpointerleave = () => { over = null; paint(); };
 net.ondblclick = e => { const n = at(e); n && open(n); };
 
@@ -384,11 +393,12 @@ function groupLegend() {
 
 function overview() {
   const legend = MODULE ? [['changed', 'Route, cron job, command'], ['event', 'Event or observer'], ['plugin', 'Plugin or its target'], ['test', 'Layout, UI component, XML'], ['interface', 'Interface, virtual type, another module'], ['method', 'Class']] : [['changed', 'Changed code'], ['method', 'Method'], ['plugin', 'Plugin'], ['event', 'Event or observer'], ['interface', 'Interface or template'], ['test', 'Test']];
+  const colors = byCoverage ? Object.values(COVERAGE).map(([text, c]) => [c, text]) : legend.map(([c, text]) => [`var(--${c})`, text]);
   $('info').replaceChildren(...(focus ? [backButton()] : []), ...(network && MODULE ? [el('h2', { textContent: 'Groups' }), groupLegend()] : []), ...check(), ...conflicts(PROJECT && !$('core').checked ? G.conflicts.filter(c => [c.winner, ...c.others].some(p => !p.module.startsWith('Magento_'))) : G.conflicts), ...section('Order of several plugins', data().pluginOrder.map(o => el('li', {}, view.nodes.some(n => n.id === o.node) && o.node !== o.method ? `${o.method.split('::')[1]}() of ` : '', go(o.node)))), el('h2', { textContent: 'How to read this' }),
     ...(PROJECT ? [el('div', { textContent: 'Every dot is a module. An arrow goes to the module that it uses, changes by a plugin or a preference, or observes. A red line: the code uses a module that composer.json does not name. White rings: modules that are not from Magento. At first you see these and what they touch; turn on Magento core to see everything.' })] : []),
     el('div', { textContent: network ? 'Bigger dots have more links. Point at a dot to see its neighbours, select it to see its path. Drag a dot and its neighbours follow. Select a group in the list to hide it.' : MODULE ? 'On the left is everything that makes Magento run the module. Its classes follow in the order they are reached. On the right are the modules it needs and the events it dispatches. Select a box to see its path.' : 'The change is on the left. Its effects spread to the right. Select a box to see its path. Dashed lines are possible, not certain.' }),
     el('div', { textContent: `${network ? 'Drag the background to move, scroll to zoom. ' : ''}${G.editorRoot ? 'Double-click to open the file in PhpStorm.' : ''}` }),
-    network ? (MODULE ? '' : groupLegend()) : el('ul', { className: 'legend' }, ...legend.map(([c, t]) => { const i = el('i'); i.style.cssText = `--c:var(--${c})`; return el('li', {}, i, t); })),
+    network ? (MODULE ? '' : groupLegend()) : el('ul', { className: 'legend' }, ...colors.map(([c, t]) => { const i = el('i'); i.style.cssText = `--c:${c}`; return el('li', {}, i, t); })),
     ...section('Notes', data().warnings.map(t => el('li', { textContent: t }))),
     ...section(MODULE ? 'Classes without found links' : 'Changed files without symbols', data().skipped.map(t => el('li', { textContent: t }))));
 }
@@ -404,6 +414,9 @@ const search = sure => { const q = $('search').value.trim().toLowerCase(), hidde
 $('search').oninput = () => search(false); $('search').onkeydown = e => { if (e.key === 'Enter') search(true); };
 const setView = on => { network = on; $('asLayers').setAttribute('aria-pressed', !on); $('asNetwork').setAttribute('aria-pressed', on); theme(); draw(); };
 $('asLayers').onclick = () => setView(false); $('asNetwork').onclick = () => setView(true);
+const setColor = on => { byCoverage = on; hiddenGroups.clear(); $('byKind').setAttribute('aria-pressed', !on); $('byCoverage').setAttribute('aria-pressed', on); draw(); };
+$('byKind').onclick = () => setColor(false); $('byCoverage').onclick = () => setColor(true);
+$('colors').hidden = !G.nodes.some(n => n.coverage); $('byKind').setAttribute('aria-pressed', true); $('byCoverage').setAttribute('aria-pressed', false);
 $('panel').onclick = () => { $('info').hidden = !$('info').hidden; $('panel').textContent = $('info').hidden ? 'Show panel' : 'Hide panel'; draw(); };
 let resized; window.onresize = () => { clearTimeout(resized); resized = setTimeout(draw, 150); };
 setView(PROJECT);

@@ -3,18 +3,20 @@ declare(strict_types=1);
 
 namespace ImpactGraph;
 
-/** Adds the E2E tests that ran the changed code to the list of what to check. */
+/** Adds the E2E tests that ran the changed code to the list of what to check, and to every box how much of it they ran. */
 final class EndToEndTests
 {
     /** Why no test is known to have run a method. */
     public const NOT_RUN = 'Measured, but no E2E test ran it';
-    public const NOT_IN_REPORT = 'Not in the report: the file was not measured, or nothing in it ran';
+    public const NOT_IN_REPORT = 'Not in the report: the file was not measured, or there is no code that can run';
     public const IS_NEW = 'New, so the report cannot know it';
 
     /** @var array<string, array{string, int, int}> method in a changed file, before the change => file, first and last line */
     private array $before = [];
-    /** @var array<string, true> files whose lines were looked up in the report */
+    /** @var array<string, true> files in which the tests to run were looked up */
     private array $used = [];
+    /** @var array<string, bool> file => changed after the run */
+    private array $changedAfterRun = [];
 
     /**
      * The report knows line numbers, so methods are looked up as they were before the change.
@@ -50,7 +52,7 @@ final class EndToEndTests
                 continue;
             }
             $place = $this->place($id, $node);
-            $tests = $place ? $this->report->tests(...$place) : null;
+            $tests = $this->tests($place);
             if ($tests) {
                 $this->collect($exact, $tests, $id);
                 continue;
@@ -73,10 +75,25 @@ final class EndToEndTests
             'comparedWith' => $this->commit === null ? 'the current code' : 'commit ' . substr($this->commit, 0, 10),
             'tests' => $tests,
             'without' => $without,
-            'changedAfterRun' => $this->changedAfterRun(),
+            'changedAfterRun' => array_values(array_filter(array_keys($this->used), $this->changedAfterRun(...))),
         ];
         $ran = array_merge([], ...array_map(static fn($t) => array_keys($t['methods']), array_values($exact)));
         $graph->check['untested'] = array_values(array_diff($graph->check['untested'], $ran));
+        foreach ($graph->nodes as $id => $node) {
+            $place = $node['kind'] === 'test' ? null : $this->place($id, $node);
+            $counts = $place ? $this->report->counts(...$place) : null;
+            $graph->nodes[$id]['coverage'] = $counts ? $counts + ['changedAfterRun' => $this->changedAfterRun($place[0])] : null;
+        }
+    }
+
+    /** @param array{string, int, int}|null $place */
+    private function tests(?array $place): ?array
+    {
+        if (!$place) {
+            return null;
+        }
+        $this->used[$place[0]] = true;
+        return $this->report->tests(...$place);
     }
 
     /** Tests of the nearest code that uses a method which the report does not know. */
@@ -88,8 +105,7 @@ final class EndToEndTests
                     continue;
                 }
                 $seen[$to] = true;
-                $place = $this->place($to, $graph->nodes[$to]);
-                $tests = $place ? $this->report->tests(...$place) : null;
+                $tests = $this->tests($this->place($to, $graph->nodes[$to]));
                 if ($tests === null) {
                     $queue[] = $to;
                 } else {
@@ -123,17 +139,13 @@ final class EndToEndTests
                 $place = [$file, $info->methods[$method]['start'], $info->methods[$method]['end']];
             }
         }
-        if ($place) {
-            $this->used[$place[0]] = true;
-        }
         return $place;
     }
 
-    /** @return list<string> files whose line numbers in the report may be wrong */
-    private function changedAfterRun(): array
+    /** The line numbers of such a file in the report may be wrong. */
+    private function changedAfterRun(string $file): bool
     {
-        $run = strtotime($this->report->startedAt);
-        return array_values(array_filter(array_keys($this->used), fn($file) => $this->report->tests($file, 0, 0) !== null
-            && strtotime($this->git->lastChange($this->commit ?? 'HEAD', $file) ?? '@0') > $run));
+        return $this->changedAfterRun[$file] ??= $this->report->has($file)
+            && strtotime($this->git->lastChange($this->commit ?? 'HEAD', $file) ?? '@0') > strtotime($this->report->startedAt);
     }
 }

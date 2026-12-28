@@ -6,6 +6,7 @@ namespace ImpactGraph;
 /** A short report for a terminal or a language model. */
 final class TextRenderer
 {
+    public const NO_CHANGES = 'No changed methods or XML declarations were found.';
     private const UNRESOLVED_SHOWN = 10;
 
     public function render(Graph $graph): string
@@ -13,9 +14,11 @@ final class TextRenderer
         $out = ["# $graph->title", ''];
         $roots = array_filter($graph->nodes, static fn($n) => $n['level'] === 0);
         if (!$roots) {
-            $out[] = 'No changed methods or XML declarations were found.';
+            $out[] = self::NO_CHANGES;
         }
-        $this->check($graph, $out);
+        if ($checklist = $this->checklist($graph)) {
+            array_push($out, ...[...$checklist, '']);
+        }
         $children = [];
         foreach ($graph->edges as $edge) {
             $children[$edge['from']][] = $edge;
@@ -53,13 +56,14 @@ final class TextRenderer
         return implode("\n", $out);
     }
 
-    private function check(Graph $graph, array &$out): void
+    /** @return list<string> "- " starts an item, two spaces continue it, other lines are titles */
+    public function checklist(Graph $graph): array
     {
         $check = array_filter($graph->check ?? []);
         if (!$check) {
-            return;
+            return [];
         }
-        $out[] = '## What to check';
+        $out = ['## What to check'];
         if ($entryPoints = $check['entryPoints'] ?? []) {
             array_push($out, 'Ways into the affected code:', ...array_map(static fn($e) => "- {$e['label']} ({$e['node']})", $entryPoints));
         }
@@ -73,7 +77,7 @@ final class TextRenderer
         if ($e2e = $check['e2e'] ?? null) {
             array_push($out, '', ...$this->endToEnd($e2e));
         }
-        $out[] = '';
+        return $out;
     }
 
     /** @return list<string> */

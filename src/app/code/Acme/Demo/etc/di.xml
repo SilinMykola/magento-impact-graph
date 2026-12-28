@@ -1,0 +1,7 @@
+<config>
+    <preference for="Acme\Demo\Api\FooInterface" type="Acme\Demo\Model\Foo"/>
+    <type name="Acme\Demo\Api\FooInterface">
+        <plugin name="p" type="Acme\Demo\Plugin\FooPlugin" sortOrder="7"/>
+        <plugin name="off" type="Acme\Demo\Plugin\Off" disabled="true"/>
+    </type>
+</config>

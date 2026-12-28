@@ -1,0 +1,14 @@
+name: Trial without the right to comment
+on: pull_request
+permissions:
+  contents: read
+
+jobs:
+  impact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: SilinMykola/magento-impact-graph@github-action
+        with: { path: src }

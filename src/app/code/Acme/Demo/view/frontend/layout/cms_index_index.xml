@@ -1,0 +1,3 @@
+<page>
+<!-- Acme\Demo\Model\Bar -->
+<block class="Acme\Demo\Block\Info"/></page>

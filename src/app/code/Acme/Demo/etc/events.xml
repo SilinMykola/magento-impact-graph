@@ -1,0 +1,1 @@
+<config><event name="acme_foo_load"><observer name="l" instance="Acme\Demo\Observer\Log"/></event></config>

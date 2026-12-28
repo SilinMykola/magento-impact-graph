@@ -1,0 +1,1 @@
+<config><group id="default"><job name="acme_job" instance="Acme\Demo\Model\Consumer" method="viaFactory"/></group></config>

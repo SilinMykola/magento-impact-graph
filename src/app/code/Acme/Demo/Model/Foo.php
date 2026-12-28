@@ -4,7 +4,7 @@ class Foo implements \Acme\Demo\Api\FooInterface {
     public function __construct(private \Magento\Framework\Event\ManagerInterface $events) {}
     public function load(int $id) {
         $this->events->dispatch('acme_foo_load', []);
-        return $id;
+        return $id + 3;
     }
     public function other() { return 1; }
 }

@@ -61,7 +61,7 @@ impact-graph pr 42110
 impact-graph pr 42110 --format=html --output=pr.html
 ```
 
-This command is newer than release 0.2.0. Until the next release, install the tool with `composer require --dev silin/magento-impact-graph:dev-main`.
+This command is newer than release 0.2.0. Until the next release, install the tool with `composer require --dev silin/magento-impact-graph:dev-develop`.
 
 You get the same report for a pull request without switching branches. Run it in a clone of the repository that the pull request belongs to. The tool looks for the pull request in the git remote `upstream`, or in `origin` if there is no `upstream`; `--remote=NAME` names another one.
 
@@ -207,6 +207,8 @@ Not followed: variable method names, event names built at runtime, and trait met
 composer install
 composer test
 ```
+
+Pull requests go to the branch `develop`. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branches and how a release is made.
 
 ## Credits
 

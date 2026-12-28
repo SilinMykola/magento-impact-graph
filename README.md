@@ -65,6 +65,7 @@ impact-graph diff origin/main --coverage=/path/to/magelens/coverage
 - Tests that ran a changed method come first. For a method that is not in the report, and for a change in XML, you get the tests that ran the code around it. They are marked as less exact.
 - A method that no test ran, a file that is not in the report and a new method are listed apart: they mean different things.
 - The report knows line numbers, so it is compared with the code before your change. Use a run on the base branch. Files that changed after the run are named.
+- `symbol` has no base: it needs a run on the current commit. On a branch with its own commits, use `diff`.
 - It shows that a test ran the code, not that the test checked the result.
 
 Only `attribution/index.json` and `attribution/php.json` are read. By default MageLens measures `app/code` and the active themes, not `vendor`.

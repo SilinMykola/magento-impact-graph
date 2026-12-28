@@ -21,7 +21,7 @@ final class EndToEndTests
     /**
      * The report knows line numbers, so methods are looked up as they were before the change.
      *
-     * @param array<string, array{path: ?string, classes: list<ClassInfo>}> $changed see ChangeDetector::$before
+     * @param array<string, array{path: ?string, classes: list<ClassInfo>}> $changed files, see ChangeDetector::$before
      * @param string|null $commit the version before the change; null without git
      */
     public function __construct(
@@ -129,7 +129,8 @@ final class EndToEndTests
     {
         $place = null;
         if ($node['kind'] === 'template') {
-            $place = [$node['file'], 1, PHP_INT_MAX];
+            $file = isset($this->changed[$id]) ? $this->changed[$id]['path'] : $id;
+            $place = $file === null ? null : [$file, 1, PHP_INT_MAX];
         } elseif ($node['kind'] !== 'xml' && str_contains($id, '::')) {
             [$class, $method] = explode('::', $id);
             $method = strtolower($method);

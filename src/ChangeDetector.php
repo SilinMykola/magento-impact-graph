@@ -3,12 +3,12 @@ declare(strict_types=1);
 
 namespace ImpactGraph;
 
-/** Turns a diff into changed methods and changed XML declarations. */
+/** Turns a diff into changed methods, changed templates and changed XML declarations. */
 final class ChangeDetector
 {
     /** @var list<string> changed files that produce no symbols, with the reason */
     public array $skipped = [];
-    /** @var array<string, array{path: ?string, classes: list<ClassInfo>}> changed PHP file => its path and classes before the change */
+    /** @var array<string, array{path: ?string, classes: list<ClassInfo>}> changed PHP file or template => its path and classes before the change */
     public array $before = [];
 
     public function __construct(
@@ -18,7 +18,7 @@ final class ChangeDetector
     ) {
     }
 
-    /** @return list<array{type: string, class: string, method: ?string, change: string, declaration?: array}> */
+    /** @return list<array{type: string, class?: string, method?: ?string, change: string, declaration?: array, file?: string}> */
     public function detect(string $commit): array
     {
         $found = [];
@@ -31,6 +31,10 @@ final class ChangeDetector
             if (str_ends_with($path, '.php')) {
                 $this->php($path, $change, $commit, $found);
                 $reason = $change['hunks'] ? 'only comments, imports or code outside methods' : 'moved, the code is the same';
+            } elseif (str_ends_with($path, '.phtml')) {
+                $this->before[$path] = ['path' => $change['old'], 'classes' => []];
+                $exists = is_file($this->project->root . '/' . $path);
+                $found[$path] = ['type' => 'template', 'file' => $path, 'change' => !$exists ? 'removed' : ($change['old'] === null ? 'added' : 'changed')];
             } elseif (preg_match('~/etc/(.*/)?(di|events|crontab|webapi)\.xml$~', $path)) {
                 $this->xml($path, $change, $commit, $found);
                 $reason = 'no plugin, preference, observer, cron or route declaration changed';

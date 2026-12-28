@@ -6,7 +6,7 @@ namespace ImpactGraph;
 /** A short report for a terminal or a language model. */
 final class TextRenderer
 {
-    public const NO_CHANGES = 'No changed methods or XML declarations were found.';
+    public const NO_CHANGES = 'No changed methods, templates or XML declarations were found.';
     private const UNRESOLVED_SHOWN = 10;
 
     public function render(Graph $graph): string
@@ -30,7 +30,7 @@ final class TextRenderer
                 $out[] = 'Entry point: ' . implode(', ', $node['entry']);
             }
             $this->branch($graph, $children, $id, 0, $printed, $out);
-            if (empty($children[$id])) {
+            if (empty($children[$id]) && $node['kind'] !== 'template') {
                 $out[] = '- nothing found that depends on it';
             }
             $out[] = '';

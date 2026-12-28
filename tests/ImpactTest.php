@@ -647,6 +647,7 @@ XML,
             $this->brief($graph->check['e2e']['tests']));
         self::assertEqualsCanonicalizing([['method' => $added, 'reason' => EndToEndTests::IS_NEW], ['method' => $html, 'reason' => EndToEndTests::NOT_IN_REPORT]],
             $graph->check['e2e']['without']);
+        self::assertNull($graph->nodes[$removed]['file'], 'no link to a file that is gone');
         self::assertSame(1, $graph->nodes[$changed]['coverage']['tests']);
         self::assertNull($graph->nodes[$added]['coverage']);
     }

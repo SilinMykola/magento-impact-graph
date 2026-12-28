@@ -400,7 +400,8 @@ final class Analyzer
 
     private function template(string $file, int $level, int $line, ?string $change = null): void
     {
-        $this->graph->node($file, $level, 'template', ['label' => basename($file), 'context' => dirname($file), 'file' => $file, 'line' => $line, 'change' => $change]);
+        $this->graph->node($file, $level, 'template', ['label' => basename($file), 'context' => dirname($file),
+            'file' => $change === 'removed' ? null : $file, 'line' => $line, 'change' => $change]);
     }
 
     private function classData(string $class): array

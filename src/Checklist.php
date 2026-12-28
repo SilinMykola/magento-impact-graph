@@ -33,7 +33,7 @@ final class Checklist
             $next[$edge['from']][] = $edge['to'];
         }
         foreach ($graph->nodes as $id => $node) {
-            if ($node['level'] === 0 && $node['kind'] !== 'xml' && $node['change'] !== 'removed'
+            if ($node['level'] === 0 && !in_array($node['kind'], ['xml', 'template'], true) && $node['change'] !== 'removed'
                 && !Project::isTest((string)$node['file']) && !$this->reachesTest($graph, $next, $id)
             ) {
                 $untested[] = $id;

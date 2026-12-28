@@ -926,11 +926,12 @@ XML,
         $this->pullRequest(fn() => $this->write('.gitattributes', '* filter=mine'));
         $github = "$this->root-github";
         file_put_contents("$github/gitconfig", "[filter \"mine\"]\n\tsmudge = \"touch $github/started; cat\"\n");
+        $before = getenv('GIT_CONFIG_GLOBAL');
         putenv("GIT_CONFIG_GLOBAL=$github/gitconfig");
         try {
             (new PullRequest($this->root, 5))->remove();
         } finally {
-            putenv('GIT_CONFIG_GLOBAL');
+            putenv('GIT_CONFIG_GLOBAL' . ($before === false ? '' : "=$before"));
         }
 
         self::assertFileDoesNotExist("$github/started");

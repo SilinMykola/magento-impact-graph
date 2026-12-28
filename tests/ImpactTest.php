@@ -640,8 +640,7 @@ XML,
     {
         $directory = "$this->root/app/code/Acme/Demo/etc";
         rename("$directory/di.xml", "$directory/di.xml.sample");
-        $this->git('add', '-A');
-        $this->git('commit', '-qm', 'off');
+        $this->commit();
         rename("$directory/di.xml.sample", "$directory/di.xml");
         $this->git('add', '-A');
         $changed = array_filter($this->analyzer()->diff('HEAD')->nodes, static fn($n) => $n['level'] === 0);

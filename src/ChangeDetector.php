@@ -41,8 +41,9 @@ final class ChangeDetector
             } else {
                 $reason = 'file type is not analysed';
             }
-            if (count($found) === $before) {
-                $this->skipped[] = "$path: " . ($this->project->skipReason($path) ?? $reason);
+            $notFollowed = $this->project->notFollowed($path);
+            if ($notFollowed !== null || count($found) === $before) {
+                $this->skipped[] = "$path: " . ($notFollowed ?? $reason);
             }
         }
         return array_values($found);

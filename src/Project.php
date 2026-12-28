@@ -89,8 +89,8 @@ abstract class Project
     /** @return array<string, array> what a file connects outside PHP, keyed so that two versions of the file can be compared */
     abstract public function declarations(string $path, string $content): array;
 
-    /** Why a changed file without changed methods is not followed, if the platform knows better than the engine. */
-    public function skipReason(string $path): ?string
+    /** What the tool does not follow in a changed file, also when the file has changed methods. */
+    public function notFollowed(string $path): ?string
     {
         return null;
     }

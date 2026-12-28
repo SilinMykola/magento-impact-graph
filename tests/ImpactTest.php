@@ -822,6 +822,33 @@ XML,
         self::assertFileExists("$this->root/vendor/acme/lib/Caller.php");
     }
 
+    public function testFilesThatThePullRequestDeletesAreNotTakenFromTheProject(): void
+    {
+        $this->write('app/etc/config.php', "<?php return ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => 0]];");
+        $this->write('app/etc/frontend/di.xml', '<config><type name="Acme\Demo\Model\Foo"><plugin name="x" type="Acme\Demo\Plugin\FooPlugin"/></type></config>');
+        $this->write('vendor/acme/lib/registration.php', '<?php');
+        $this->commit();
+        $this->pullRequest(fn() => $this->git('rm', '-qr', 'app/etc/config.php', 'app/etc/frontend', 'vendor'));
+        $pullRequest = new PullRequest($this->root, 5);
+        $graph = (new Analyzer(new Project($pullRequest->root)))->diff($pullRequest->base);
+
+        self::assertSame(['removed'], array_column(array_filter($graph->nodes, static fn($n) => $n['level'] === 0), 'change'));
+        self::assertFileDoesNotExist("$pullRequest->root/app/etc/config.php");
+        self::assertFileDoesNotExist("$pullRequest->root/vendor/acme/lib");
+        $pullRequest->remove();
+    }
+
+    public function testFileThatThePullRequestAddsIsUsedInsteadOfTheOneInTheProject(): void
+    {
+        $modules = static fn(int $other): string => "<?php return ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => $other]];";
+        $this->pullRequest(fn() => $this->write('app/etc/config.php', $modules(0)));
+        $this->write('app/etc/config.php', $modules(1));
+        $pullRequest = new PullRequest($this->root, 5);
+
+        self::assertFalse((new Project($pullRequest->root))->moduleOrder()['Acme_Other']);
+        $pullRequest->remove();
+    }
+
     public function testPackageThatLivesInTheRepositoryIsReadFromThePullRequest(): void
     {
         $this->write('.gitignore', "/vendor\n");
@@ -841,22 +868,39 @@ XML,
         self::assertFileExists("$this->root/packages/lib/Caller.php");
     }
 
+    public function testPackageOfTheRepositoryThatThePullRequestDeletesIsLeftOut(): void
+    {
+        $this->write('.gitignore', "/vendor\n");
+        $this->write('packages/lib/registration.php', '<?php');
+        mkdir("$this->root/vendor/acme", 0777, true);
+        symlink('../../packages/lib', "$this->root/vendor/acme/lib");
+        $this->commit();
+        $this->pullRequest(fn() => $this->git('rm', '-qr', 'packages'));
+        $pullRequest = new PullRequest($this->root, 5);
+
+        self::assertFileDoesNotExist("$pullRequest->root/vendor/acme/lib");
+        $pullRequest->remove();
+    }
+
     public function testPullRequestOfARepositoryWithMagentoInAFolder(): void
     {
         mkdir("$this->root/shop");
         $this->git('mv', 'app', 'composer.json', 'dev', 'shop');
         $this->write('.gitignore', "/shop/app/etc/config.php\n");
+        $this->write('shop/app/etc/frontend/di.xml', '<config/>');
         $this->commit();
         $this->write('shop/app/etc/config.php', "<?php return ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => 0]];");
         $this->pullRequest(function () {
             $this->root .= '/shop';
             $this->replace('Model/Foo.php', 'return 1;', 'return 2;');
+            unlink("$this->root/app/etc/frontend/di.xml");
         });
         $pullRequest = new PullRequest("$this->root/shop", 5);
         $project = new Project($pullRequest->root);
 
         self::assertSame(['Acme\Demo\Model\Foo::other'], $this->changed((new Analyzer($project))->diff($pullRequest->base)));
         self::assertFalse($project->moduleOrder()['Acme_Other']);
+        self::assertFileDoesNotExist("$pullRequest->root/app/etc/frontend/di.xml");
         $pullRequest->remove();
         self::assertDirectoryDoesNotExist(dirname($pullRequest->root));
     }

@@ -33,7 +33,7 @@ final class PullRequest
         $copy = new Git($this->directory);
         $this->base = $this->fetch($copy, $number, $remote, $url);
         $copy->run('checkout', '-q', '--detach', self::MERGE);
-        $this->link($project, $repository);
+        $this->link($copy, $project, $repository);
     }
 
     public function remove(): void
@@ -94,8 +94,10 @@ final class PullRequest
     }
 
     /** Files of an installed project that are usually not in git: packages, the list of modules and the main di.xml. */
-    private function link(string $project, string $repository): void
+    private function link(Git $copy, string $project, string $repository): void
     {
+        // What the base branch has and the copy does not have was deleted by the pull request.
+        $inBase = array_flip(explode("\n", $copy->run('ls-tree', '-r', '-t', '--name-only', $this->base)));
         foreach (glob("$project/{vendor/*/*,app/etc/config.php,app/etc/di.xml,app/etc/*/di.xml}", GLOB_BRACE) ?: [] as $file) {
             $link = $this->root . substr($file, strlen($project));
             $source = realpath($file);
@@ -103,9 +105,13 @@ final class PullRequest
                 continue;
             }
             // A package can itself be a link to a folder of the repository: the pull request has its own version of it.
-            $inCopy = $this->directory . substr($source, strlen($repository));
-            if (str_starts_with($source, "$repository/") && file_exists($inCopy)) {
-                $source = $inCopy;
+            if (str_starts_with($source, "$repository/")) {
+                $path = substr($source, strlen($repository) + 1);
+                if (file_exists("$this->directory/$path")) {
+                    $source = "$this->directory/$path";
+                } elseif (isset($inBase[$path])) {
+                    continue;
+                }
             }
             if (!is_dir(dirname($link)) && !@mkdir(dirname($link), 0777, true) || !@symlink($source, $link)) {
                 throw new \RuntimeException('Cannot add ' . substr($file, strlen($project) + 1) . ' to the copy of the pull request');

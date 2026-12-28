@@ -117,7 +117,9 @@ impact-graph diff origin/main --coverage=/path/to/magelens/coverage
 - `symbol` has no base: it needs a run on the current commit. On a branch with its own commits, use `diff`.
 - It shows that a test ran the code, not that the test checked the result.
 
-Only `attribution/index.json` and `attribution/php.json` are read. By default MageLens measures `app/code` and the active themes, not `vendor`.
+In the HTML page, **E2E coverage** colors the graph by what the tests ran: every line of a method, some lines, or none. The box has the numbers, for example "8 tests, 5 of 6 lines". Gray is code without data: Magento core, new methods, PHPUnit and other test code.
+
+Only `attribution/index.json`, `attribution/php.json` and `php/line-coverage.json` are read. By default MageLens measures `app/code` and the active themes, not `vendor`.
 
 ## A module
 

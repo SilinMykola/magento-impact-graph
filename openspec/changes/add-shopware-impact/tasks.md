@@ -4,7 +4,7 @@
 - [x] 1.1 Save the JSON of `project`, `module`, `symbol` and `diff` on two real shops as the baseline
 - [x] 1.2 Add the interface of a platform and move the Magento rules to `src/Magento`; the output is identical and `compare-with-magento.php` shows 0 differences
 - [x] 1.3 Test: the engine names no class of a platform
-- [x] 1.5 `bin/impact-graph` names `composer install` if its packages are missing; CI installs a fresh clone and runs it
+- [x] 1.4 `bin/impact-graph` names `composer install` if its packages are missing; CI installs a fresh clone and runs it
 
 ## 2. Shopware: callers
 - [x] 2.0 Detect the platform; clear message for no project

@@ -35,8 +35,8 @@ final class ChangeDetector
                 $this->before[$path] = ['path' => $change['old'], 'classes' => []];
                 $exists = is_file($this->project->root . '/' . $path);
                 $found[$path] = ['type' => 'template', 'file' => $path, 'change' => !$exists ? 'removed' : ($change['old'] === null ? 'added' : 'changed')];
-            } elseif (($after = $this->project->declarations($path, $this->content($path))) !== null) {
-                $this->declarations($path, $change, $commit, $after, $found);
+            } elseif ($this->project->hasDeclarations($path)) {
+                $this->declarations($path, $change, $commit, $found);
                 $reason = 'no plugin, preference, observer, cron or route declaration changed';
             } else {
                 $reason = 'file type is not analysed';
@@ -83,9 +83,11 @@ final class ChangeDetector
         return is_file($file) ? (string)file_get_contents($file) : '';
     }
 
-    private function declarations(string $path, array $change, string $commit, array $after, array &$found): void
+    private function declarations(string $path, array $change, string $commit, array &$found): void
     {
-        $before = $change['old'] ? $this->project->declarations($change['old'], $this->git->show($commit, $change['old'])) ?? [] : [];
+        $after = $this->project->declarations($path, $this->content($path));
+        $old = $change['old'];
+        $before = $old !== null && $this->project->hasDeclarations($old) ? $this->project->declarations($old, $this->git->show($commit, $old)) : [];
         $strip = static fn(array $d): array => array_diff_key($d, ['line' => 0, 'file' => 0]);
         foreach ($after + $before as $key => $declaration) {
             $status = match (true) {

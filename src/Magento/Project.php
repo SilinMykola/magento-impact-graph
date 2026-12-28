@@ -44,11 +44,13 @@ final class Project extends \ImpactGraph\Project
         return new Rules($this, $classes, $graph, $changes);
     }
 
-    public function declarations(string $path, string $content): ?array
+    public function hasDeclarations(string $path): bool
     {
-        if (!preg_match('~/etc/(.*/)?(di|events|crontab|webapi)\.xml$~', $path)) {
-            return null;
-        }
+        return (bool)preg_match('~/etc/(.*/)?(di|events|crontab|webapi)\.xml$~', $path);
+    }
+
+    public function declarations(string $path, string $content): array
+    {
         $wiring = new Wiring();
         $wiring->read($content, $path);
         return $wiring->declarations();

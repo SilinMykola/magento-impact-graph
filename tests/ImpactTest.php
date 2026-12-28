@@ -636,6 +636,21 @@ XML,
         self::assertContains('app/code/Acme/Other/etc/events.xml could not be read: invalid XML', $graph->warnings);
     }
 
+    public function testAChangedFileOfAnotherTypeIsNotRead(): void
+    {
+        $data = 'app/code/Acme/Demo/Setup/data.csv';
+        $size = 32 << 20;
+        $this->write($data, str_repeat(str_repeat('x', 1023) . "\n", $size >> 10));
+        $this->commit();
+        file_put_contents("$this->root/$data", "last\n", FILE_APPEND);
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $graph = $this->analyzer()->diff('HEAD');
+
+        self::assertSame(["$data: file type is not analysed"], $graph->skipped);
+        self::assertLessThan($size, memory_get_peak_usage() - $before);
+    }
+
     public function testAFileThatBecomesADeclarationFileAddsItsDeclarations(): void
     {
         $directory = "$this->root/app/code/Acme/Demo/etc";

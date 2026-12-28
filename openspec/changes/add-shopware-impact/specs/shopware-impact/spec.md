@@ -101,7 +101,7 @@ The tool SHALL say what it does not know and SHALL still show the callers.
 - **THEN** it is listed as not analysed
 
 ### Requirement: The shop is only read
-The tool SHALL NOT run code of the shop, and SHALL write only the index in `var/impact-graph`.
+The tool SHALL NOT run code of the shop, and SHALL write only the index in `var/impact-graph` and the report that the user asks for with `--output`.
 
 #### Scenario: Analysis
 - **WHEN** any command runs

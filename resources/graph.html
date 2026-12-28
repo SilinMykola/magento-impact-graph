@@ -72,7 +72,7 @@ const G = JSON.parse(document.getElementById('data').textContent);
 const $ = id => document.getElementById(id), stage = $('stage');
 let NODE_W = 290, GAP_X = 100, network = false;
 const NODE_H = 66, GAP_Y = 14, TOP = 46, LEFT = 24;
-const COLORS = { plugin: 'plugin', event: 'event', observer: 'event', interface: 'interface', test: 'test', template: 'interface', target: 'plugin', route: 'changed', xml: 'test', module: 'interface', virtual: 'interface' };
+const COLORS = { plugin: 'plugin', decorator: 'plugin', event: 'event', observer: 'event', interface: 'interface', test: 'test', template: 'interface', target: 'plugin', route: 'changed', xml: 'test', module: 'interface', virtual: 'interface' };
 const PROJECT = G.view === 'project', MODULE = G.view === 'module' || PROJECT;
 // The same colors on light and dark: they were checked for contrast and for color blindness.
 const COVERAGE = { all: ['E2E tests ran every line', '#0a9a7f'], part: ['E2E tests ran some lines', '#c98500'], none: ['No E2E test ran it', '#d92d2d'], unknown: ['No data', '#8a94a6'] };

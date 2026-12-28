@@ -416,7 +416,7 @@ const setView = on => { network = on; $('asLayers').setAttribute('aria-pressed',
 $('asLayers').onclick = () => setView(false); $('asNetwork').onclick = () => setView(true);
 const setColor = on => { byCoverage = on; hiddenGroups.clear(); $('byKind').setAttribute('aria-pressed', !on); $('byCoverage').setAttribute('aria-pressed', on); draw(); };
 $('byKind').onclick = () => setColor(false); $('byCoverage').onclick = () => setColor(true);
-$('colors').hidden = !G.nodes.some(n => n.coverage); $('byKind').setAttribute('aria-pressed', true); $('byCoverage').setAttribute('aria-pressed', false);
+$('colors').hidden = !G.check?.e2e; $('byKind').setAttribute('aria-pressed', true); $('byCoverage').setAttribute('aria-pressed', false);
 $('panel').onclick = () => { $('info').hidden = !$('info').hidden; $('panel').textContent = $('info').hidden ? 'Show panel' : 'Hide panel'; draw(); };
 let resized; window.onresize = () => { clearTimeout(resized); resized = setTimeout(draw, 150); };
 setView(PROJECT);

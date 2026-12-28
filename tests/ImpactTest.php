@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 namespace ImpactGraph\Tests;
 
-use ImpactGraph\{Analyzer, Graph, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, TextRenderer};
 use PHPUnit\Framework\TestCase;
 
 final class ImpactTest extends TestCase
 {
+    private const FOO = 'app/code/Acme/Demo/Model/Foo.php';
+
     private string $root;
 
     protected function setUp(): void
@@ -579,6 +581,182 @@ XML,
         self::assertStringContainsString('after plugin, global, sortOrder 7', $text);
     }
 
+    public function testE2eTestsAreFoundByTheLinesOfTheBaseVersion(): void
+    {
+        // In the base version load() is on lines 5-8 and other() on line 9. Now load() is on lines 8-11.
+        $this->replace('Model/Foo.php', '    public function load(', "    // one\n    // two\n    // three\n    public function load(");
+        $this->replace('Model/Foo.php', 'return $id;', 'return 2 * $id;');
+        $e2e = $this->e2e([['cart', 'adds'], ['cart', 'removes']], [self::FOO => [6 => [0], 9 => [1]]]);
+
+        self::assertSame([['runner' => 'cypress', 'spec' => 'src/app/code/Acme/Demo/Test/Cypress/cart.cy.js', 'title' => 'cart > adds', 'project' => null,
+            'exact' => true, 'methods' => ['Acme\Demo\Model\Foo::load']]], $e2e['tests']);
+        self::assertSame([], $e2e['without']);
+        self::assertSame('2026-01-01T00:00:00.000Z', $e2e['startedAt']);
+    }
+
+    public function testE2eRetriesOfOneTestAreOneEntry(): void
+    {
+        $this->replace('Model/Foo.php', 'return $id;', 'return 2 * $id;');
+
+        self::assertCount(1, $this->e2e([['cart', 'adds'], ['cart', 'adds'], ['cart', 'adds']], [self::FOO => [6 => [0, 1], 7 => [2]]])['tests']);
+    }
+
+    public function testE2eTestsOfANewMethodComeFromTheCodeThatUsesIt(): void
+    {
+        $this->replace('Model/Bar.php', 'class Bar {', "class Bar {\n    public function fresh() { return 1; }\n");
+        $this->replace('Model/Consumer.php', 'return $this->bar->load(1);', 'return $this->bar->fresh();');
+        // Line 3 of Bar.php is fresh() now. The report knows it as load().
+        $e2e = $this->e2e([['cart', 'adds'], ['cart', 'removes']],
+            ['app/code/Acme/Demo/Model/Consumer.php' => [11 => [0]], 'app/code/Acme/Demo/Model/Bar.php' => [3 => [1]]]);
+
+        self::assertContains(['method' => 'Acme\Demo\Model\Bar::fresh', 'reason' => EndToEndTests::IS_NEW], $e2e['without']);
+        self::assertSame([['cart > adds', true, ['Acme\Demo\Model\Consumer::unrelated']]], $this->brief($e2e['tests']));
+    }
+
+    public function testE2eTestsOfANewMethodThatOnlyATemplateUses(): void
+    {
+        $template = 'app/code/Acme/Demo/view/frontend/templates/bar.phtml';
+        $this->replace('Model/Bar.php', 'class Bar {', "class Bar {\n    public function fresh() { return 1; }\n");
+        $this->write($template, "<?php /** @var \\Acme\\Demo\\Model\\Bar \$bar */ ?>\n<b><?= \$bar->fresh() ?></b>\n");
+
+        self::assertSame([['cart > adds', false, [$template]]], $this->brief($this->e2e([['cart', 'adds']], [$template => [2 => [0]]])['tests']));
+    }
+
+    public function testE2eTestsOfACallerAreLessExact(): void
+    {
+        $this->replace('Model/Foo.php', 'return $id;', 'return 2 * $id;');
+        $e2e = $this->e2e([['cart', 'adds']], ['app/code/Acme/Demo/Model/Consumer.php' => [9 => [0]]]);
+
+        self::assertSame([['cart > adds', false, ['Acme\Demo\Model\Consumer::viaInterface']]], $this->brief($e2e['tests']));
+        self::assertSame([['method' => 'Acme\Demo\Model\Foo::load', 'reason' => EndToEndTests::NOT_IN_REPORT]], $e2e['without']);
+    }
+
+    public function testE2eMeasuredMethodThatNoTestRan(): void
+    {
+        $this->replace('Model/Foo.php', 'return $id;', 'return 2 * $id;');
+        // Line 6 ran, but outside of any test. A caller that ran does not help: the report knows that load() did not.
+        $e2e = $this->e2e([['cart', 'adds']], [self::FOO => [6 => ['unattributed'], 9 => [0]], 'app/code/Acme/Demo/Model/Consumer.php' => [9 => [0]]]);
+
+        self::assertSame([], $e2e['tests']);
+        self::assertSame([['method' => 'Acme\Demo\Model\Foo::load', 'reason' => EndToEndTests::NOT_RUN]], $e2e['without']);
+    }
+
+    public function testE2eTestsOfARemovedMethodAndAMovedFile(): void
+    {
+        $this->replace('Model/Foo.php', "    public function other() { return 1; }\n", '');
+        mkdir("$this->root/app/code/Acme/Demo/Model/Moved");
+        rename("$this->root/app/code/Acme/Demo/Model/Bar.php", "$this->root/app/code/Acme/Demo/Model/Moved/Bar.php");
+        $this->replace('Model/Moved/Bar.php', 'return $id;', 'return 2 * $id;');
+        $this->git('add', '-A');
+        $e2e = $this->e2e([['cart', 'adds'], ['cart', 'removes']], [self::FOO => [9 => [0]], 'app/code/Acme/Demo/Model/Bar.php' => [2 => [1]]]);
+
+        self::assertContains(['cart > adds', true, ['Acme\Demo\Model\Foo::other']], $this->brief($e2e['tests']));
+        self::assertContains(['cart > removes', true, ['Acme\Demo\Model\Bar::load']], $this->brief($e2e['tests']));
+    }
+
+    public function testE2eTestsOfAChangedXmlDeclaration(): void
+    {
+        $this->replace('etc/di.xml', 'sortOrder="7"', 'sortOrder="8"');
+        $this->write('app/code/Acme/Demo/etc/di.xml', str_replace('<type name="Acme\Demo\Api\FooInterface">', '<type name="Acme\Demo\Model\Foo">',
+            (string)file_get_contents("$this->root/app/code/Acme/Demo/etc/di.xml")));
+
+        $e2e = $this->e2e([['cart', 'adds']], [self::FOO => [6 => [0]]]);
+
+        self::assertSame([['cart > adds', false, ['Acme\Demo\Model\Foo::load']]], $this->brief($e2e['tests']));
+        self::assertSame([], $e2e['without']);
+    }
+
+    public function testE2eReportOlderThanTheCode(): void
+    {
+        $this->replace('Model/Foo.php', 'return $id;', 'return 2 * $id;');
+        $e2e = $this->e2e([['cart', 'adds']], [self::FOO => [6 => [0]]]);
+        self::assertSame([self::FOO], $e2e['changedAfterRun']);
+
+        $e2e = $this->e2e([['cart', 'adds']], [self::FOO => [6 => [0]]], '2099-01-01T00:00:00.000Z');
+        self::assertSame([], $e2e['changedAfterRun']);
+    }
+
+    public function testE2eMethodThatATestRanIsNotCalledUntested(): void
+    {
+        $report = $this->coverage([['cart', 'adds']], [self::FOO => [9 => [0]]]);
+        $check = $this->analyzer()->symbol('Acme\Demo\Model\Foo', 2, $report)->check;
+
+        self::assertSame([], $check['untested']);
+        self::assertSame(['Acme\Demo\Model\Foo::other'], $this->analyzer()->symbol('Acme\Demo\Model\Foo')->check['untested']);
+        self::assertArrayNotHasKey('e2e', $this->analyzer()->symbol('Acme\Demo\Model\Foo')->check);
+    }
+
+    public function testE2eTestsOfASymbolWithUncommittedChanges(): void
+    {
+        // The change moves load() from lines 5-8 to 8-11, and other() was on line 9.
+        $this->replace('Model/Foo.php', '    public function load(', "    // one\n    // two\n    // three\n    public function load(");
+        $report = $this->coverage([['cart', 'adds'], ['cart', 'removes']], [self::FOO => [6 => [0], 9 => [1]]]);
+        $tests = fn(): array => $this->brief($this->analyzer()->symbol('Acme\Demo\Model\Foo::load', 2, $report)->check['e2e']['tests']);
+
+        self::assertSame([['cart > adds', true, ['Acme\Demo\Model\Foo::load']]], $tests());
+
+        // Without git there is only the current code.
+        exec('rm -rf ' . escapeshellarg("$this->root/.git"));
+        self::assertSame([['cart > removes', true, ['Acme\Demo\Model\Foo::load']]], $tests());
+    }
+
+    public function testE2eFilesOfDifferentRunsAreRefused(): void
+    {
+        $this->coverage([['cart', 'adds']], []);
+        $php = "$this->root/coverage/attribution/php.json";
+        file_put_contents($php, str_replace('"run":"r"', '"run":"next"', (string)file_get_contents($php)));
+
+        $this->expectExceptionMessage('different runs');
+        new CoverageReport("$this->root/coverage");
+    }
+
+    public function testE2eProjectCanBeCalledZero(): void
+    {
+        $this->coverage([['cart', 'adds'], ['cart', 'removes']], [self::FOO => [6 => [0, 1]]]);
+        $index = "$this->root/coverage/attribution/index.json";
+        $data = json_decode((string)file_get_contents($index), true);
+        [$data['attempts'][0]['project'], $data['attempts'][1]['project']] = ['0', ''];
+        file_put_contents($index, json_encode($data));
+
+        self::assertSame(['0', null], array_column($this->analyzer()->symbol('Acme\Demo\Model\Foo::load', 2,
+            new CoverageReport("$this->root/coverage"))->check['e2e']['tests'], 'project'));
+    }
+
+    public function testE2eReportOfAnotherFormatIsRefused(): void
+    {
+        $this->coverage([['cart', 'adds']], []);
+        $index = "$this->root/coverage/attribution/index.json";
+        file_put_contents($index, str_replace('"schemaVersion":1', '"schemaVersion":2', (string)file_get_contents($index)));
+
+        try {
+            new CoverageReport("$this->root/coverage");
+            self::fail('A report of another format was read.');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('schemaVersion 2', $e->getMessage());
+        }
+        $this->expectExceptionMessage('attribution/index.json');
+        new CoverageReport("$this->root/nothing");
+    }
+
+    public function testE2eTestsInEveryOutput(): void
+    {
+        $this->coverage([['cart', 'adds']], [self::FOO => [6 => [0]]]);
+        $arguments = ['symbol' => 'Acme\Demo\Model\Foo::load', 'coverage' => "$this->root/coverage"];
+        $answer = (new McpServer($this->root))->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+            'params' => ['name' => 'magento_impact_of_symbol', 'arguments' => $arguments]])['result']['content'][0]['text'];
+        $run = fn(string ...$options): string => (string)shell_exec(implode(' ', array_map('escapeshellarg', [PHP_BINARY, dirname(__DIR__) . '/bin/impact-graph',
+            'symbol', $arguments['symbol'], "--path=$this->root", "--coverage=$this->root/coverage", ...$options])) . ' 2>&1');
+
+        foreach ([$answer, $run()] as $text) {
+            self::assertStringContainsString("cypress: src/app/code/Acme/Demo/Test/Cypress/cart.cy.js: cart > adds\n", $text);
+            self::assertStringContainsString('2026-01-01', $text);
+            self::assertStringContainsString('not that a test checked the result', $text);
+        }
+        self::assertSame('cart > adds', json_decode($run('--format=json'), true)['check']['e2e']['tests'][0]['title']);
+
+        self::assertStringContainsString('"title":"cart \u003E adds"', $run('--format=html'));
+    }
+
     private function virtualTypes(): void
     {
         $di = (string)file_get_contents("$this->root/app/code/Acme/Demo/etc/di.xml");
@@ -596,6 +774,36 @@ XML]));
         $this->write('app/code/Acme/Demo/etc/config.xml', '<config><default><payment><acme><model>acmeFoo</model></acme></payment></default></config>');
         $this->write('app/code/Acme/Other/etc/di.xml', '<config><type name="Acme\Other\Model\Uses"><arguments><argument name="foo">acmeFoo</argument></arguments></type></config>');
         $this->write('app/code/Acme/Other/Model/Uses.php', "<?php\nnamespace Acme\Other\Model; class Uses { public function __construct(private \Acme\Demo\Api\FooInterface \$foo) {} public function go() { return \$this->foo->load(1); } }");
+    }
+
+    /**
+     * A MageLens report. Every attempt starts a second after the one before; equal titles are retries.
+     *
+     * @param list<list<string>> $attempts title paths
+     * @param array<string, array<int, list<int|string>>> $lines file => line => positions of attempts, or "unattributed"
+     */
+    private function coverage(array $attempts, array $lines, string $startedAt = '2026-01-01T00:00:00.000Z'): CoverageReport
+    {
+        $records = [];
+        foreach ($attempts as $i => $test) {
+            $records[] = ['run' => 'r', 'id' => str_repeat(dechex($i + 1), 32), 'runner' => 'cypress', 'spec' => 'src/app/code/Acme/Demo/Test/Cypress/cart.cy.js',
+                'test' => $test, 'retry' => count(array_keys(array_slice($attempts, 0, $i), $test, true)), 'project' => null, 'worker' => null,
+                'startedAt' => substr_replace($startedAt, sprintf('%02d', $i), 17, 2), 'finishedAt' => substr_replace($startedAt, sprintf('%02d', $i + 1), 17, 2), 'outcome' => 'passed'];
+        }
+        $files = array_map(static fn($byLine) => array_map(static fn($owners) => (object)array_fill_keys($owners, 1), $byLine), $lines);
+        $this->write('coverage/attribution/index.json', json_encode(['schemaVersion' => 1, 'run' => 'r', 'attempts' => $records, 'collectors' => new \stdClass()]));
+        $this->write('coverage/attribution/php.json', json_encode(['schemaVersion' => 1, 'run' => 'r', 'files' => (object)array_map(static fn($l) => (object)$l, $files)]));
+        return new CoverageReport("$this->root/coverage");
+    }
+
+    private function e2e(array $attempts, array $lines, string $startedAt = '2026-01-01T00:00:00.000Z'): array
+    {
+        return $this->analyzer()->diff('HEAD', 2, $this->coverage($attempts, $lines, $startedAt))->check['e2e'];
+    }
+
+    private function brief(array $tests): array
+    {
+        return array_map(static fn($t) => [$t['title'], $t['exact'], $t['methods']], $tests);
     }
 
     private function analyzer(): Analyzer

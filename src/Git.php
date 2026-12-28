@@ -60,6 +60,16 @@ final class Git
         return $this->run('show', '--no-textconv', "$commit:./$path");
     }
 
+    /** @return string|null date of the last commit that changed a file; null if git does not know the file */
+    public function lastChange(string $commit, string $path): ?string
+    {
+        try {
+            return trim($this->run('log', '-1', '--format=%cI', $commit, '--', $path)) ?: null;
+        } catch (\RuntimeException) {
+            return null;
+        }
+    }
+
     private function run(string ...$args): string
     {
         $process = proc_open(['git', '-C', $this->root, '-c', 'core.quotePath=false', ...$args], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);

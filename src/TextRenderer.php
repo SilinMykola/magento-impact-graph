@@ -70,7 +70,37 @@ final class TextRenderer
         if ($untested = $check['untested'] ?? []) {
             array_push($out, 'No test was found that reaches:', ...array_map(static fn($id) => "- $id", $untested));
         }
+        if ($e2e = $check['e2e'] ?? null) {
+            array_push($out, '', ...$this->endToEnd($e2e));
+        }
         $out[] = '';
+    }
+
+    /** @return list<string> */
+    private function endToEnd(array $e2e): array
+    {
+        $out = ['## E2E tests, from the MageLens run of ' . substr($e2e['startedAt'], 0, 10)];
+        foreach ([[true, 'Ran the changed code:'], [false, 'Ran code that uses it, less exact:']] as [$exact, $title]) {
+            if ($tests = array_filter($e2e['tests'], static fn($t) => $t['exact'] === $exact)) {
+                $out[] = $title;
+                foreach ($tests as $test) {
+                    $out[] = "- {$test['runner']}" . ($test['project'] === null ? '' : " ({$test['project']})") . ": {$test['spec']}: {$test['title']}";
+                    $out[] = '  ran ' . implode(', ', $test['methods']);
+                }
+            }
+        }
+        if (!$e2e['tests']) {
+            $out[] = 'No E2E test of that run was found for this code.';
+        }
+        foreach (array_unique(array_column($e2e['without'], 'reason')) as $reason) {
+            $without = array_filter($e2e['without'], static fn($w) => $w['reason'] === $reason);
+            array_push($out, "$reason:", ...array_map(static fn($w) => "- {$w['method']}", array_values($without)));
+        }
+        if ($e2e['changedAfterRun']) {
+            array_push($out, 'Changed after the run, so the tests above may be wrong for:', ...array_map(static fn($f) => "- $f", $e2e['changedAfterRun']));
+        }
+        $out[] = "The report shows that the code ran, not that a test checked the result. Its line numbers were compared with {$e2e['comparedWith']}.";
+        return $out;
     }
 
     private function branch(Graph $graph, array $children, string $id, int $indent, array &$printed, array &$out): void

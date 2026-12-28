@@ -8,6 +8,8 @@ final class ChangeDetector
 {
     /** @var list<string> changed files that produce no symbols, with the reason */
     public array $skipped = [];
+    /** @var array<string, array{path: ?string, classes: list<ClassInfo>}> changed PHP file => its path and classes before the change */
+    public array $before = [];
 
     public function __construct(
         private readonly Project $project,
@@ -47,6 +49,7 @@ final class ChangeDetector
         $file = $this->project->root . '/' . $path;
         $new = is_file($file) ? $this->classes->inFile(realpath($file)) : [];
         $old = $change['old'] ? $this->classes->parse($this->git->show($commit, $change['old']), $path) : [];
+        $this->before[$path] = ['path' => $change['old'], 'classes' => $old];
         $exists = [];
         foreach ($new as $class) {
             foreach ($class->methods as $method) {

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace ImpactGraph\Tests;
 
-use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest, TextRenderer};
 use PHPUnit\Framework\TestCase;
 
 final class ImpactTest extends TestCase
@@ -83,7 +83,7 @@ XML,
 
     protected function tearDown(): void
     {
-        exec('rm -rf ' . escapeshellarg($this->root));
+        exec('rm -rf ' . escapeshellarg($this->root) . ' ' . escapeshellarg("$this->root-github"));
     }
 
     public function testFindsEveryKindOfDependent(): void
@@ -755,6 +755,254 @@ XML,
         self::assertSame('cart > adds', json_decode($run('--format=json'), true)['check']['e2e']['tests'][0]['title']);
 
         self::assertStringContainsString('"title":"cart \u003E adds"', $run('--format=html'));
+    }
+
+    public function testPullRequestIsComparedWithItsBaseAndNotWithLocalWork(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $this->replace('Model/Bar.php', 'return $id;', 'return 0;');
+        $this->git('checkout', '-qb', 'my-work');
+        $before = $this->state();
+        $pullRequest = new PullRequest($this->root, 5);
+
+        self::assertSame(['Acme\Demo\Model\Foo::other'], $this->changed((new Analyzer(new Project($pullRequest->root)))->diff($pullRequest->base)));
+        $pullRequest->remove();
+        self::assertDirectoryDoesNotExist($pullRequest->root);
+        self::assertSame($before, $this->state());
+    }
+
+    public function testPullRequestIsReadFromUpstreamThenOriginOrTheGivenRemote(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $this->git('remote', 'add', 'upstream', "$this->root-github/nothing.git");
+        $this->git('remote', 'add', 'other', "$this->root-github/github.git");
+
+        self::assertStringContainsString('upstream', $this->pullRequestError(5));
+        (new PullRequest($this->root, 5, 'other'))->remove();
+        self::assertStringContainsString('No git remote "missing"', $this->pullRequestError(5, 'missing'));
+        $this->git('remote', 'remove', 'upstream');
+        (new PullRequest($this->root, 5))->remove();
+    }
+
+    public function testPullRequestThatCannotBeComparedIsAnError(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $github = "$this->root-github/github.git";
+
+        self::assertStringContainsString('not found', $this->pullRequestError(6));
+        $this->git('-C', $github, 'update-ref', 'refs/pull/5/head', 'refs/pull/5/merge^1');
+        self::assertStringContainsString('older than the last commit', $this->pullRequestError(5));
+        $this->git('-C', $github, 'update-ref', '-d', 'refs/pull/5/merge');
+        self::assertStringContainsString('merged, closed or in conflict', $this->pullRequestError(5));
+    }
+
+    public function testPullRequestUsesPackagesAndModuleListOfTheProject(): void
+    {
+        $this->write('.gitignore', "/vendor/*\n!/vendor/.htaccess\n/app/etc/*\n");
+        $this->write('vendor/.htaccess', 'deny');
+        $this->git('rm', '-q', '--cached', 'app/etc/di.xml');
+        $this->commit();
+        $this->write('vendor/acme/lib/registration.php', '<?php');
+        $this->write('vendor/acme/lib/Caller.php', '<?php namespace Acme\Lib; class Caller { public function call(\Acme\Demo\Model\Foo $foo) { $foo->other(); } }');
+        $this->write('vendor/composer/installed.json', '{"packages": [{"name": "acme/lib", "install-path": "../acme/lib", "autoload": {"psr-4": {"Acme\\\\Lib\\\\": ""}}}]}');
+        $this->write('app/etc/config.php', "<?php return ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => 0]];");
+        $this->write('app/etc/env.php', '<?php return [];');
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $pullRequest = new PullRequest($this->root, 5);
+        $project = new Project($pullRequest->root);
+        $graph = (new Analyzer($project))->diff($pullRequest->base);
+
+        $this->assertEdge($graph, 'Acme\Demo\Model\Foo::other', 'called by', 'Acme\Lib\Caller::call');
+        self::assertSame('vendor/acme/lib/Caller.php', $graph->nodes['Acme\Lib\Caller::call']['file']);
+        self::assertSame([], $graph->skipped);
+        self::assertFalse($project->moduleOrder()['Acme_Other']);
+        self::assertFileDoesNotExist("$pullRequest->root/app/etc/env.php");
+        $pullRequest->remove();
+        self::assertDirectoryDoesNotExist($pullRequest->root);
+        self::assertFileExists("$this->root/vendor/acme/lib/Caller.php");
+    }
+
+    public function testFilesThatThePullRequestDeletesAreNotTakenFromTheProject(): void
+    {
+        $this->write('app/etc/config.php', "<?php return ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => 0]];");
+        $this->write('app/etc/frontend/di.xml', '<config><type name="Acme\Demo\Model\Foo"><plugin name="x" type="Acme\Demo\Plugin\FooPlugin"/></type></config>');
+        $this->write('vendor/acme/lib/registration.php', '<?php');
+        $this->commit();
+        $this->pullRequest(fn() => $this->git('rm', '-qr', 'app/etc/config.php', 'app/etc/frontend', 'vendor'));
+        $pullRequest = new PullRequest($this->root, 5);
+        $graph = (new Analyzer(new Project($pullRequest->root)))->diff($pullRequest->base);
+
+        self::assertSame(['removed'], array_column(array_filter($graph->nodes, static fn($n) => $n['level'] === 0), 'change'));
+        self::assertFileDoesNotExist("$pullRequest->root/app/etc/config.php");
+        self::assertFileDoesNotExist("$pullRequest->root/vendor/acme/lib");
+        $pullRequest->remove();
+    }
+
+    public function testFileThatThePullRequestAddsIsUsedInsteadOfTheOneInTheProject(): void
+    {
+        $modules = static fn(int $other): string => "<?php return ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => $other]];";
+        $this->pullRequest(fn() => $this->write('app/etc/config.php', $modules(0)));
+        $this->write('app/etc/config.php', $modules(1));
+        $pullRequest = new PullRequest($this->root, 5);
+
+        self::assertFalse((new Project($pullRequest->root))->moduleOrder()['Acme_Other']);
+        $pullRequest->remove();
+    }
+
+    public function testPackageThatLivesInTheRepositoryIsReadFromThePullRequest(): void
+    {
+        $this->write('.gitignore', "/vendor\n");
+        $this->write('packages/lib/registration.php', '<?php');
+        $this->write('packages/lib/Caller.php', "<?php namespace Acme\\Lib; class Caller {\npublic function call() { return 1; }\n}");
+        $this->write('vendor/composer/installed.json', '{"packages": [{"name": "acme/lib", "install-path": "../acme/lib", "autoload": {"psr-4": {"Acme\\\\Lib\\\\": ""}}}]}');
+        mkdir("$this->root/vendor/acme");
+        symlink('../../packages/lib', "$this->root/vendor/acme/lib");
+        $this->commit();
+        $this->pullRequest(fn() => $this->write('packages/lib/Caller.php', "<?php namespace Acme\\Lib; class Caller {\npublic function call(\\Acme\\Demo\\Model\\Foo \$foo) { return \$foo->other(); }\n}"));
+        $pullRequest = new PullRequest($this->root, 5);
+        $analyzer = new Analyzer(new Project($pullRequest->root));
+
+        self::assertSame(['Acme\Lib\Caller::call'], $this->changed($analyzer->diff($pullRequest->base)));
+        $this->assertEdge($analyzer->symbol('Acme\Demo\Model\Foo::other'), 'Acme\Demo\Model\Foo::other', 'called by', 'Acme\Lib\Caller::call');
+        $pullRequest->remove();
+        self::assertFileExists("$this->root/packages/lib/Caller.php");
+    }
+
+    public function testPackageOfTheRepositoryThatThePullRequestDeletesIsLeftOut(): void
+    {
+        $this->write('.gitignore', "/vendor\n");
+        $this->write('packages/lib/registration.php', '<?php');
+        mkdir("$this->root/vendor/acme", 0777, true);
+        symlink('../../packages/lib', "$this->root/vendor/acme/lib");
+        $this->commit();
+        $this->pullRequest(fn() => $this->git('rm', '-qr', 'packages'));
+        $pullRequest = new PullRequest($this->root, 5);
+
+        self::assertFileDoesNotExist("$pullRequest->root/vendor/acme/lib");
+        $pullRequest->remove();
+    }
+
+    public function testPullRequestOfARepositoryWithMagentoInAFolder(): void
+    {
+        mkdir("$this->root/shop");
+        $this->git('mv', 'app', 'composer.json', 'dev', 'shop');
+        $this->write('.gitignore', "/shop/app/etc/config.php\n");
+        $this->write('shop/app/etc/frontend/di.xml', '<config/>');
+        $this->commit();
+        $this->write('shop/app/etc/config.php', "<?php return ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => 0]];");
+        $this->pullRequest(function () {
+            $this->root .= '/shop';
+            $this->replace('Model/Foo.php', 'return 1;', 'return 2;');
+            unlink("$this->root/app/etc/frontend/di.xml");
+        });
+        $pullRequest = new PullRequest("$this->root/shop", 5);
+        $project = new Project($pullRequest->root);
+
+        self::assertSame(['Acme\Demo\Model\Foo::other'], $this->changed((new Analyzer($project))->diff($pullRequest->base)));
+        self::assertFalse($project->moduleOrder()['Acme_Other']);
+        self::assertFileDoesNotExist("$pullRequest->root/app/etc/frontend/di.xml");
+        $pullRequest->remove();
+        self::assertDirectoryDoesNotExist(dirname($pullRequest->root));
+    }
+
+    public function testPullRequestCannotWriteThroughItsLinks(): void
+    {
+        $outside = "$this->root-github/outside";
+        $this->write('vendor/acme/lib/registration.php', '<?php');
+        $this->write('.gitignore', "/vendor/\n");
+        $this->commit();
+        $this->pullRequest(function () use ($outside) {
+            mkdir($outside);
+            exec('rm -rf ' . escapeshellarg("$this->root/vendor"));
+            symlink($outside, "$this->root/vendor");
+        });
+
+        self::assertStringContainsString('vendor', $this->pullRequestError(5));
+        self::assertSame(['.', '..'], scandir($outside));
+    }
+
+    public function testPullRequestCannotStartFilterCommandsOfTheUser(): void
+    {
+        $this->pullRequest(fn() => $this->write('.gitattributes', '* filter=mine'));
+        $github = "$this->root-github";
+        file_put_contents("$github/gitconfig", "[filter \"mine\"]\n\tsmudge = \"touch $github/started; cat\"\n");
+        $before = getenv('GIT_CONFIG_GLOBAL');
+        putenv("GIT_CONFIG_GLOBAL=$github/gitconfig");
+        try {
+            (new PullRequest($this->root, 5))->remove();
+        } finally {
+            putenv('GIT_CONFIG_GLOBAL' . ($before === false ? '' : "=$before"));
+        }
+
+        self::assertFileDoesNotExist("$github/started");
+    }
+
+    public function testOtherUsersCannotReadTheCopy(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $pullRequest = new PullRequest($this->root, 5);
+
+        self::assertSame(0700, fileperms($pullRequest->root) & 0777);
+        $pullRequest->remove();
+    }
+
+    public function testPullRequestCommandNamesTheRequestAndLinksToTheProject(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $before = $this->state();
+        $temporary = "$this->root-github/tmp";
+        mkdir($temporary);
+        // Git sets these variables for hooks; they must not lead the checkout into the project.
+        $run = fn(string ...$arguments): string => (string)shell_exec(implode(' ', array_map('escapeshellarg', ['env', "TMPDIR=$temporary",
+            "GIT_DIR=$this->root/.git", "GIT_WORK_TREE=$this->root", "GIT_INDEX_FILE=$this->root/.git/index",
+            PHP_BINARY, dirname(__DIR__) . '/bin/impact-graph', 'pr', ...$arguments, "--path=$this->root"])) . ' 2>&1');
+
+        self::assertMatchesRegularExpression('/^# Pull request 5, compared with [0-9a-f]{10}\n/', $run('5'));
+        self::assertStringContainsString('## Changed: Acme\Demo\Model\Foo::other', $run('5'));
+        self::assertStringContainsString('"editorRoot":"' . realpath($this->root) . '"', $run('5', '--format=html'));
+        self::assertStringContainsString('not found', $run('6'));
+        self::assertStringContainsString('impact-graph pr', $run('main'));
+        self::assertSame(['.', '..'], scandir($temporary));
+        self::assertSame($before, $this->state());
+    }
+
+    /** A repository like GitHub, with the head of pull request 5 and its merge with the base branch. */
+    private function pullRequest(callable $change): void
+    {
+        [$project, $github] = [$this->root, "$this->root-github"];
+        mkdir($github);
+        $this->git('clone', '-q', $project, "$github/work");
+        $this->git('init', '-q', '--bare', "$github/github.git");
+        $this->root = "$github/work";
+        try {
+            $this->git('checkout', '-qb', 'pr');
+            $change();
+            $this->git('add', '-A', '-f');
+            $this->commit();
+            $this->git('checkout', '-q', '-');
+            $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'merge', '-q', '--no-ff', '-m', 'x', 'pr');
+            $this->git('push', '-q', "$github/github.git", 'pr:refs/pull/5/head', 'HEAD:refs/pull/5/merge');
+        } finally {
+            $this->root = $project;
+        }
+        $this->git('remote', 'add', 'origin', "$github/github.git");
+    }
+
+    private function pullRequestError(int $number, ?string $remote = null): string
+    {
+        try {
+            new PullRequest($this->root, $number, $remote);
+        } catch (\RuntimeException $e) {
+            return $e->getMessage();
+        }
+        self::fail('No error');
+    }
+
+    /** What a command must leave as it was. */
+    private function state(): string
+    {
+        $git = 'git -C ' . escapeshellarg($this->root);
+        return (string)shell_exec("$git status --porcelain --branch; $git for-each-ref; $git worktree list; $git count-objects; $git diff");
     }
 
     private function virtualTypes(): void

@@ -2,7 +2,7 @@
 <?php
 declare(strict_types=1);
 
-use ImpactGraph\{Analyzer, CoverageReport, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest, TextRenderer};
 
 foreach ([$_composer_autoload_path ?? '', __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
     if ($autoload && is_file($autoload)) {
@@ -20,13 +20,15 @@ Draws a Magento 2 project, a module, or what a change affects.
   impact-graph module Vendor_Module [Folder]
                                      what starts the module, how its classes work together, what it needs
   impact-graph diff [base]           changes since the branch left "base" (default HEAD: uncommitted changes)
+  impact-graph pr NUMBER             a GitHub pull request; your branch and files stay as they are
   impact-graph symbol Class[::method]
   impact-graph mcp                   MCP server on stdin/stdout
 
   --path=DIR      a path inside the Magento project (default: current directory)
   --depth=N       levels of callers to follow (default 2)
   --coverage=DIR  the "coverage" folder of a MageLens run: also list the E2E tests that ran the code
-                  (for diff and symbol)
+                  (for diff, pr and symbol)
+  --remote=NAME   the git remote that has the pull request (default: upstream, or origin without it)
   --format=text|json|html
   --output=FILE   write to a file instead of the terminal
   --editor=phpstorm|none
@@ -37,7 +39,7 @@ Draws a Magento 2 project, a module, or what a change affects.
 
 TXT;
 
-$options = ['path' => getcwd(), 'depth' => (string)Analyzer::DEFAULT_DEPTH, 'format' => 'text', 'output' => null, 'coverage' => null,
+$options = ['path' => getcwd(), 'depth' => (string)Analyzer::DEFAULT_DEPTH, 'format' => 'text', 'output' => null, 'coverage' => null, 'remote' => null,
     'editor' => 'phpstorm', 'editor-path' => null];
 $arguments = [];
 $useIndex = true;
@@ -54,8 +56,9 @@ foreach (array_slice($argv, 1) as $argument) {
     }
 }
 $command = $arguments[0] ?? '';
-if (!in_array($command, ['project', 'module', 'diff', 'symbol', 'mcp'], true)
+if (!in_array($command, ['project', 'module', 'diff', 'pr', 'symbol', 'mcp'], true)
     || (in_array($command, ['module', 'symbol'], true) && !isset($arguments[1]))
+    || ($command === 'pr' && !ctype_digit($arguments[1] ?? ''))
     || !in_array($options['format'], ['text', 'json', 'html'], true)
     || !in_array($options['editor'], ['phpstorm', 'none'], true)
 ) {
@@ -68,18 +71,24 @@ try {
         exit(0);
     }
     $depth = max(1, (int)$options['depth']);
-    $project = new Project(Project::detect($options['path']), $useIndex);
+    $root = Project::detect($options['path']);
+    $pullRequest = $command === 'pr' ? new PullRequest($root, (int)$arguments[1], $options['remote']) : null;
+    $project = new Project($pullRequest->root ?? $root, $useIndex);
     $modules = new ModuleAnalyzer($project);
     $coverage = $options['coverage'] === null ? null : new CoverageReport($options['coverage']);
     $graph = match ($command) {
         'project' => (new ProjectAnalyzer($project))->project(),
         'module' => $modules->module($arguments[1], $arguments[2] ?? null),
         'diff' => (new Analyzer($project))->diff($arguments[1] ?? 'HEAD', $depth, $coverage),
+        'pr' => (new Analyzer($project))->diff($pullRequest->base, $depth, $coverage),
         'symbol' => (new Analyzer($project))->symbol($arguments[1], $depth, $coverage),
     };
+    if ($pullRequest) {
+        $graph->title = "Pull request $arguments[1], compared with " . substr($pullRequest->base, 0, 10);
+    }
     $result = match ($options['format']) {
         'json' => json_encode($graph->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE) . "\n",
-        'html' => (new HtmlRenderer())->render($graph, $options['editor'] === 'none' ? null : rtrim($options['editor-path'] ?? $project->root, '/'),
+        'html' => (new HtmlRenderer())->render($graph, $options['editor'] === 'none' ? null : rtrim($options['editor-path'] ?? $root, '/'),
             $command === 'module' ? $modules->network($arguments[1]) : null),
         default => (match ($command) {
             'project' => new ProjectTextRenderer(),

@@ -11,7 +11,7 @@
 
 | Graph | Question it answers |
 |---|---|
-| [`diff`](#a-change) | What does my branch or pull request affect, and which tests should I run? |
+| [`diff`, `pr`](#a-change) | What does my branch or a pull request affect, and which tests should I run? |
 | [`module`](#a-module) | What makes Magento run this module, and how do its classes work together? |
 | [`project`](#a-project) | How are all modules of this shop connected, and where do they conflict? |
 
@@ -53,6 +53,20 @@ The report starts with **what to check**:
 Then it follows the change through callers, plugins, preferences, virtual types, `di.xml` arguments and observers.
 
 `diff` compares the working tree with the commit where your branch left the base. Without a base it shows uncommitted changes. New files must be known to git (`git add`).
+
+### A pull request from GitHub
+
+```bash
+impact-graph pr 42110
+impact-graph pr 42110 --format=html --output=pr.html
+```
+
+You get the same report for a pull request without switching branches. Run it in a clone of the repository that the pull request belongs to. The tool looks for the pull request in the git remote `upstream`, or in `origin` if there is no `upstream`; `--remote=NAME` names another one.
+
+- The code goes into a temporary copy that is deleted at the end. Your branch, your files and your `.git` stay as they are. The copy of Magento Open Source needs about 300 MB of disk space.
+- The pull request is analysed as GitHub merges it with the base branch. A pull request that is already merged has no such version: use `diff` for it.
+- Packages in `vendor` and the list of modules come from your project, also if the pull request changes `composer.lock`.
+- Links in the HTML page open the files of your project. The line numbers are those of the pull request.
 
 ### Which E2E tests to run
 
@@ -105,7 +119,8 @@ Two views: **Steps**, from the cause to its effects, and **Network**, a live map
 |---|---|
 | `--path=DIR` | a path inside the Magento project, default: current directory |
 | `--depth=N` | levels of callers to follow for a change, default 2 |
-| `--coverage=DIR` | the `coverage` folder of a MageLens run, for `diff` and `symbol`: [also list the E2E tests](#which-e2e-tests-to-run) |
+| `--coverage=DIR` | the `coverage` folder of a MageLens run, for `diff`, `pr` and `symbol`: [also list the E2E tests](#which-e2e-tests-to-run) |
+| `--remote=NAME` | the git remote that has the pull request, for `pr`. Default: `upstream`, or `origin` without it |
 | `--format=text\|json\|html` | default: text |
 | `--output=FILE` | write to a file |
 | `--editor=phpstorm\|none` | links that open PhpStorm at the right line. They contain the path of the project on your machine: use `none` for a page that you share |

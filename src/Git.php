@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace ImpactGraph;
 
-/** Read-only git access. */
+/** Access to git. The methods with a name only read; {@see PullRequest} also writes, in its own copy. */
 final class Git
 {
     public function __construct(private readonly string $root)
@@ -70,7 +70,7 @@ final class Git
         }
     }
 
-    private function run(string ...$args): string
+    public function run(string ...$args): string
     {
         $process = proc_open(['git', '-C', $this->root, '-c', 'core.quotePath=false', ...$args], [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
         $output = stream_get_contents($pipes[1]);

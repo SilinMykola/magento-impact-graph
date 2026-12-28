@@ -24,7 +24,7 @@ final class Analyzer
         $this->classes = new ClassRepository($project);
     }
 
-    public function diff(string $base, int $depth = self::DEFAULT_DEPTH): Graph
+    public function diff(string $base, int $depth = self::DEFAULT_DEPTH, ?CoverageReport $coverage = null): Graph
     {
         $git = new Git($this->project->root);
         $commit = $git->mergeBase($base);
@@ -32,10 +32,13 @@ final class Analyzer
         $changes = $detector->detect($commit);
         $graph = $this->analyze($changes, $depth, $detector->skipped);
         $graph->title = 'Changes since ' . substr($commit, 0, 10);
+        if ($coverage) {
+            (new EndToEndTests($coverage, $this->classes, $this->project, $git, $detector->before, $commit))->addTo($graph);
+        }
         return $graph;
     }
 
-    public function symbol(string $symbol, int $depth = self::DEFAULT_DEPTH): Graph
+    public function symbol(string $symbol, int $depth = self::DEFAULT_DEPTH, ?CoverageReport $coverage = null): Graph
     {
         [$class, $method] = explode('::', ltrim($symbol, '\\')) + [1 => null];
         $info = $this->classes->get($class) ?? throw new \InvalidArgumentException("Class not found: $class");
@@ -49,6 +52,9 @@ final class Analyzer
             array_filter(array_values($methods), static fn($m) => $method !== null || $m !== '__construct'));
         $graph = $this->analyze($changes, $depth);
         $graph->title = "Impact of $symbol";
+        if ($coverage) {
+            (new EndToEndTests($coverage, $this->classes, $this->project, new Git($this->project->root)))->addTo($graph);
+        }
         return $graph;
     }
 

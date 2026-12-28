@@ -59,9 +59,10 @@ final class McpServer
             $project = new Project(Project::detect((string)($arguments['path'] ?? $this->directory)), $this->useIndex);
             $analyzer = new Analyzer($project);
             $depth = max(1, min(4, (int)($arguments['depth'] ?? Analyzer::DEFAULT_DEPTH)));
+            $coverage = isset($arguments['coverage']) ? new CoverageReport((string)$arguments['coverage']) : null;
             $graph = match ($tool) {
-                'magento_impact_of_diff' => $analyzer->diff((string)($arguments['base'] ?? 'HEAD'), $depth),
-                'magento_impact_of_symbol' => $analyzer->symbol((string)($arguments['symbol'] ?? ''), $depth),
+                'magento_impact_of_diff' => $analyzer->diff((string)($arguments['base'] ?? 'HEAD'), $depth, $coverage),
+                'magento_impact_of_symbol' => $analyzer->symbol((string)($arguments['symbol'] ?? ''), $depth, $coverage),
                 'magento_project_map' => (new ProjectAnalyzer($project))->project(),
                 'magento_module_graph' => (new ModuleAnalyzer($project))
                     ->module((string)($arguments['module'] ?? ''), isset($arguments['folder']) ? (string)$arguments['folder'] : null),
@@ -86,6 +87,8 @@ final class McpServer
             'depth' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 4, 'description' => 'How many levels of callers to follow. Default 2.'],
             'format' => ['type' => 'string', 'enum' => ['text', 'json']],
         ];
+        $coverage = ['coverage' => ['type' => 'string', 'description' => 'Absolute path of the "coverage" folder of a MageLens run. '
+            . 'Adds the E2E tests that ran the code in that run.']];
         $tool = static fn(string $name, string $description, array $own, array $required): array => [
             'name' => $name, 'description' => $description, 'annotations' => ['readOnlyHint' => true],
             'inputSchema' => ['type' => 'object', 'properties' => $own + $common, 'required' => $required],
@@ -100,9 +103,9 @@ final class McpServer
                     'folder' => ['type' => 'string', 'description' => 'Only this folder, for example "Model/Product". For large modules.']], ['module']),
             $tool('magento_impact_of_diff', 'What the current Magento 2 changes affect: callers, plugins, DI preferences, observers, '
                 . 'cron jobs, Web API routes and tests. Compares the working tree with the point where the branch left "base".',
-                ['base' => ['type' => 'string', 'description' => 'Branch or commit to compare with, for example "origin/main". Default HEAD (uncommitted changes).']], []),
+                ['base' => ['type' => 'string', 'description' => 'Branch or commit to compare with, for example "origin/main". Default HEAD (uncommitted changes).']] + $coverage, []),
             $tool('magento_impact_of_symbol', 'What depends on a Magento 2 class or method. Use before changing it.',
-                ['symbol' => ['type' => 'string', 'description' => 'Vendor\\Module\\Model\\Foo or Vendor\\Module\\Model\\Foo::method']], ['symbol']),
+                ['symbol' => ['type' => 'string', 'description' => 'Vendor\\Module\\Model\\Foo or Vendor\\Module\\Model\\Foo::method']] + $coverage, ['symbol']),
         ];
     }
 

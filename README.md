@@ -54,6 +54,21 @@ Then it follows the change through callers, plugins, preferences, virtual types,
 
 `diff` compares the working tree with the commit where your branch left the base. Without a base it shows uncommitted changes. New files must be known to git (`git add`).
 
+### Which E2E tests to run
+
+If the project measures its Cypress or Playwright tests with [MageLens](https://github.com/MageLens/MageLens) 1.10 or newer, its report knows which test ran which line of PHP. Give the tool the `coverage` folder of the last run, and it lists the tests that ran the code you changed:
+
+```bash
+impact-graph diff origin/main --coverage=/path/to/magelens/coverage
+```
+
+- Tests that ran a changed method come first. For a method that is not in the report, and for a change in XML, you get the tests that ran the code around it. They are marked as less exact.
+- A method that no test ran, a file that is not in the report and a new method are listed apart: they mean different things.
+- The report knows line numbers, so it is compared with the code before your change. Use a run on the base branch. Files that changed after the run are named.
+- It shows that a test ran the code, not that the test checked the result.
+
+Only `attribution/index.json` and `attribution/php.json` are read. By default MageLens measures `app/code` and the active themes, not `vendor`.
+
 ## A module
 
 ```bash
@@ -89,6 +104,7 @@ Two views: **Steps**, from the cause to its effects, and **Network**, a live map
 |---|---|
 | `--path=DIR` | a path inside the Magento project, default: current directory |
 | `--depth=N` | levels of callers to follow for a change, default 2 |
+| `--coverage=DIR` | the `coverage` folder of a MageLens run, for `diff` and `symbol`: [also list the E2E tests](#which-e2e-tests-to-run) |
 | `--format=text\|json\|html` | default: text |
 | `--output=FILE` | write to a file |
 | `--editor=phpstorm\|none` | links that open PhpStorm at the right line. They contain the path of the project on your machine: use `none` for a page that you share |
@@ -109,6 +125,8 @@ claude mcp add magento-impact -- /path/to/vendor/bin/impact-graph mcp --path=/pa
 | `magento_module_graph` | How is this module built? |
 | `magento_impact_of_diff` | What do the current changes affect? |
 | `magento_impact_of_symbol` | What depends on this class or method? |
+
+The last two also take `coverage`, the folder of a MageLens run, to list the E2E tests.
 
 ## Index
 

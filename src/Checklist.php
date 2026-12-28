@@ -10,7 +10,7 @@ final class Checklist
     {
     }
 
-    /** @return array{entryPoints: list<array>, commands: list<array>, untested: list<string>} */
+    /** @return array{entryPoints: list<array>, commands: list<array>, untested: list<string>} EndToEndTests can add "e2e" */
     public function build(Graph $graph): array
     {
         $entryPoints = $tests = $untested = [];

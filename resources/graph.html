@@ -213,14 +213,23 @@ function conflicts(list) {
     ...c.others.flatMap(o => [el('br'), `Not used: ${o.type} from ${o.module}`, place(o)]))));
 }
 function check() {
-  const c = G.check; if (!c || !(c.entryPoints.length || c.commands.length || c.untested.length)) return [];
+  const c = G.check; if (!c || !(c.entryPoints.length || c.commands.length || c.untested.length || c.e2e)) return [];
   const command = t => { const b = el('button', { className: 'copy', textContent: 'Copy' });
     b.onclick = () => { const area = el('textarea', { value: t.command }); document.body.append(area); area.select(); document.execCommand('copy'); area.remove(); b.textContent = 'Copied'; };
     return el('li', {}, `${t.kind}: ${t.file.split('/').pop()}`, t.command ? b : '', t.command ? el('details', {}, el('summary', { textContent: 'Command' }), el('pre', { textContent: t.command })) : ''); };
   return [el('h2', { textContent: 'What to check' }),
     ...section('Ways into the affected code', [...new Set(c.entryPoints.map(e => e.node))].map(id => el('li', {}, ...c.entryPoints.filter(e => e.node === id).flatMap(e => [e.label, el('br')]), go(id, id.split('\\').slice(-2).join('\\'))))),
     ...section('No test was found that reaches', c.untested.map(id => el('li', {}, go(id)))),
-    ...section('Tests to run from the Magento root', c.commands.map(command))];
+    ...section('Tests to run from the Magento root', c.commands.map(command)), ...(c.e2e ? e2e(c.e2e) : [])];
+}
+function e2e(r) {
+  const known = id => go(id, id.split('\\').slice(-2).join('\\'));
+  const test = t => el('li', {}, `${t.runner}${t.project ? ` (${t.project})` : ''}: ${t.title}`, el('br'), el('code', { textContent: t.spec }), ...t.methods.flatMap(id => [el('br'), known(id)]));
+  return [...section('E2E tests that ran the changed code', r.tests.filter(t => t.exact).map(test)),
+    ...section('E2E tests that ran code that uses it, less exact', r.tests.filter(t => !t.exact).map(test)),
+    ...[...new Set(r.without.map(w => w.reason))].flatMap(reason => section(reason, r.without.filter(w => w.reason === reason).map(w => el('li', {}, known(w.method))))),
+    ...section('Changed after the run, so the E2E tests may be wrong', r.changedAfterRun.map(f => el('li', { textContent: f }))),
+    el('div', { textContent: `${r.tests.length ? '' : 'No E2E test was found for this code. '}MageLens run of ${r.startedAt.slice(0, 10)}. It shows that the code ran, not that a test checked the result. Its line numbers were compared with ${r.comparedWith}.` })];
 }
 
 // The network: a force layout on a canvas. Dots repel each other, links pull like springs, and dots of one group stay together.

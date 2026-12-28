@@ -2,7 +2,7 @@
 <?php
 declare(strict_types=1);
 
-use ImpactGraph\{Analyzer, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, HtmlRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, TextRenderer};
 
 foreach ([$_composer_autoload_path ?? '', __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
     if ($autoload && is_file($autoload)) {
@@ -25,6 +25,8 @@ Draws a Magento 2 project, a module, or what a change affects.
 
   --path=DIR      a path inside the Magento project (default: current directory)
   --depth=N       levels of callers to follow (default 2)
+  --coverage=DIR  the "coverage" folder of a MageLens run: also list the E2E tests that ran the code
+                  (for diff and symbol)
   --format=text|json|html
   --output=FILE   write to a file instead of the terminal
   --editor=phpstorm|none
@@ -35,7 +37,7 @@ Draws a Magento 2 project, a module, or what a change affects.
 
 TXT;
 
-$options = ['path' => getcwd(), 'depth' => (string)Analyzer::DEFAULT_DEPTH, 'format' => 'text', 'output' => null,
+$options = ['path' => getcwd(), 'depth' => (string)Analyzer::DEFAULT_DEPTH, 'format' => 'text', 'output' => null, 'coverage' => null,
     'editor' => 'phpstorm', 'editor-path' => null];
 $arguments = [];
 $useIndex = true;
@@ -68,11 +70,12 @@ try {
     $depth = max(1, (int)$options['depth']);
     $project = new Project(Project::detect($options['path']), $useIndex);
     $modules = new ModuleAnalyzer($project);
+    $coverage = $options['coverage'] === null ? null : new CoverageReport($options['coverage']);
     $graph = match ($command) {
         'project' => (new ProjectAnalyzer($project))->project(),
         'module' => $modules->module($arguments[1], $arguments[2] ?? null),
-        'diff' => (new Analyzer($project))->diff($arguments[1] ?? 'HEAD', $depth),
-        'symbol' => (new Analyzer($project))->symbol($arguments[1], $depth),
+        'diff' => (new Analyzer($project))->diff($arguments[1] ?? 'HEAD', $depth, $coverage),
+        'symbol' => (new Analyzer($project))->symbol($arguments[1], $depth, $coverage),
     };
     $result = match ($options['format']) {
         'json' => json_encode($graph->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE) . "\n",

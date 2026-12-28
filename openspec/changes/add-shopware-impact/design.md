@@ -27,7 +27,7 @@ On the shop used for the measurements it has 5,236 services, 49 decorators and 5
 **Costs.** The file exists only in debug mode. It can be older than the code. It knows only the plugins that are active. The tool says so in each case, and still shows the callers, which come from PHP.
 
 - Several files: the newest one is used, and the report names it.
-- Too old: `composer.lock` or a service file (`DependencyInjection/`, `Resources/config/`) is newer than the container.
+- Too old: one of these is newer than the container: `composer.lock`, a service file (`DependencyInjection/`, `Resources/config/`), or a PHP file that registers a service by itself, with `getSubscribedEvents()` or an attribute such as `#[AsEventListener]`.
 - Names of the folder and of the file are not fixed: the kernel class and the hash differ between projects.
 
 ## Decision 2: what the graph shows

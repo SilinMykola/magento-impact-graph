@@ -42,7 +42,7 @@ final class ChangeDetector
                 $reason = 'file type is not analysed';
             }
             if (count($found) === $before) {
-                $this->skipped[] = "$path: $reason";
+                $this->skipped[] = "$path: " . ($this->project->skipReason($path) ?? $reason);
             }
         }
         return array_values($found);

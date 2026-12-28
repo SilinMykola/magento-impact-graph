@@ -8,6 +8,7 @@ use ImpactGraph\{ClassRepository, Graph};
 /** A Magento 2 or Mage-OS checkout: its files, its modules and their order. */
 final class Project extends \ImpactGraph\Project
 {
+    public const NAME = 'Magento';
     protected const LINKS = 'app/code/*,app/code/*/*,vendor/*/*';
 
     /** @var list<string>|null */
@@ -21,21 +22,14 @@ final class Project extends \ImpactGraph\Project
     public function __construct(string $root, bool $useIndex = true)
     {
         parent::__construct($root, $useIndex);
-        if (!is_file("$this->root/app/etc/di.xml")) {
+        if (!self::isRoot($this->root)) {
             throw new \InvalidArgumentException("Not a Magento root (app/etc/di.xml not found): $this->root");
         }
     }
 
-    public static function detect(string $dir): string
+    public static function isRoot(string $directory): bool
     {
-        for ($d = realpath($dir) ?: $dir; ; $d = dirname($d)) {
-            if (is_file("$d/app/etc/di.xml")) {
-                return $d;
-            }
-            if ($d === dirname($d)) {
-                throw new \InvalidArgumentException("No Magento root found at or above: $dir");
-            }
-        }
+        return is_file("$directory/app/etc/di.xml");
     }
 
     public function locate(string $class): ?string
@@ -106,21 +100,10 @@ final class Project extends \ImpactGraph\Project
         }
         array_push($roots, ...array_values($this->links()));
         $roots = array_unique($roots);
-        $files = array_fill_keys(glob("$this->root/app/etc/{di.xml,*/di.xml}", GLOB_BRACE) ?: [], true);
-        foreach (array_filter($roots, 'is_dir') as $dir) {
-            $iterator = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
-                new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
-                static fn($f) => !$f->isDir() || !in_array($f->getFilename(), ['node_modules', '.git', 'web', 'i18n', 'generated', 'tmp'], true)
-            ));
-            foreach ($iterator as $file) {
-                if (in_array($file->getExtension(), ['php', 'phtml', 'xml'], true)) {
-                    $files[$file->getPathname()] = true;
-                }
-            }
-        }
-        // File systems list files in different orders; the result must be the same on every machine.
-        ksort($files, SORT_STRING);
-        return $this->files = array_keys($files);
+        $files = [...glob("$this->root/app/etc/{di.xml,*/di.xml}", GLOB_BRACE) ?: [], ...$this->filesIn(array_filter($roots, 'is_dir'),
+            ['php', 'phtml', 'xml'], ['node_modules', '.git', 'web', 'i18n', 'generated', 'tmp'])];
+        sort($files, SORT_STRING);
+        return $this->files = array_values(array_unique($files));
     }
 
     /** @return array<string, string> Vendor_Module => directory */

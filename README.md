@@ -208,7 +208,7 @@ composer install
 composer test
 ```
 
-Pull requests go to the branch `develop`. [CONTRIBUTING.md](CONTRIBUTING.md) explains the branches and how a release is made.
+Changes go to the branch `develop`. [CONTRIBUTING.md](https://github.com/SilinMykola/magento-impact-graph/blob/develop/CONTRIBUTING.md) explains the branches and how a release is made.
 
 ## Credits
 

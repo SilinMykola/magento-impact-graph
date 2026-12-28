@@ -10,7 +10,7 @@ Make a branch from `develop`, write a test that fails without your change, run `
 
 ## A release
 
-1. Make the branch `0.3.0` from `develop`. Raise the version in `src/McpServer.php`. In the README, replace `dev-develop` and the commit in the example of the GitHub Action with the release.
+1. Make the branch `0.3.0` from `develop`. Raise the version in `src/McpServer.php`. In the README, put the release into the example of the GitHub Action and remove the notes about features that are not released yet.
 2. Test it: `composer test`; `project`, `module` and `diff` on a real shop, compared with the release before; the pages in a browser, they have no automated tests; the README examples. Fix what you find in this branch.
 3. Merge it into `main`, tag `v0.3.0` there and publish the GitHub release.
 4. Merge `main` into `develop` and go on there.

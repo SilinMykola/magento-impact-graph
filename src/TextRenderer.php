@@ -68,7 +68,7 @@ final class TextRenderer
             array_push($out, 'Ways into the affected code:', ...array_map(static fn($e) => "- {$e['label']} ({$e['node']})", $entryPoints));
         }
         if ($commands = $check['commands'] ?? []) {
-            array_push($out, 'Tests that reach it, to run from the Magento root:',
+            array_push($out, 'Tests that reach it, to run from the root of the project:',
                 ...array_map(static fn($c) => "- {$c['kind']}: " . ($c['command'] ?? $c['file']), $commands));
         }
         if ($untested = $check['untested'] ?? []) {

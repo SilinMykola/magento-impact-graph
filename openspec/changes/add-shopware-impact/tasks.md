@@ -25,8 +25,8 @@
 - [x] 4.4 Names of Shopware in the texts and on the HTML page
 
 ## 5. Check on real shops
-- [ ] 5.1 6.7.17.1: decorators and listeners equal the answer of `bin/console debug:container` and `debug:event-dispatcher`
+- [x] 5.1 6.7.17.1: decorators and listeners equal the answer of `bin/console debug:container` and `debug:event-dispatcher`
 - [ ] 5.2 The same on one real installation each of 6.4, 6.5, 6.6 and 6.7.0
 - [ ] 5.3 Break three methods in a plugin, run its tests, compare with the tests that the tool named
-- [ ] 5.4 The page in a browser: search, click, drag, filter
-- [ ] 5.5 README: Shopware, supported versions, installation from a clone
+- [x] 5.4 The page in a browser: search, click, drag, filter
+- [x] 5.5 README: Shopware, supported versions, installation from a clone

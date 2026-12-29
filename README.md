@@ -15,7 +15,7 @@
 | [`module`](#a-module) | What makes Magento run this module, and how do its classes work together? |
 | [`project`](#a-project) | How are all modules of this shop connected, and where do they conflict? |
 
-Each graph is an interactive HTML page in one file, a text report for the terminal, JSON, or an answer to your AI agent through [MCP](#connect-an-ai-agent). It works with Magento Open Source and Mage-OS. No project code is executed, and no database, container or running store is needed.
+Each graph is an interactive HTML page in one file, a text report for the terminal, JSON, or an answer to your AI agent through [MCP](#connect-an-ai-agent). It works with Magento Open Source and Mage-OS, and [`diff` and `symbol` also with Shopware 6](#shopware-6). No project code is executed, and no database, container or running store is needed.
 
 ## Quick start
 
@@ -140,6 +140,35 @@ impact-graph project --format=html --output=project.html
 ```
 
 Every enabled module is a dot. The map opens with the modules that are not from Magento and what they touch; turn on *Magento core* to see everything. You can search, filter by kind of link (code, plugins, preferences, observers, DI arguments), or keep only one module with its neighbours. Red lines are dependencies that the code has and `composer.json` does not name.
+
+## Shopware 6
+
+`diff` and `symbol` also work in a Shopware 6 project. The tool finds out by itself which platform it is in. No release has this yet, so take the branch `develop`:
+
+```bash
+git clone --branch develop https://github.com/SilinMykola/magento-impact-graph.git
+cd magento-impact-graph && composer install
+bin/impact-graph diff origin/main --path=/path/to/shopware
+bin/impact-graph symbol 'Shopware\Core\Content\Product\SalesChannel\Listing\ProductListingRoute::load' --path=/path/to/shopware
+```
+
+The report has the same parts as for Magento:
+
+- **What to check:** routes, message handlers, scheduled tasks and console commands that lead to the change, and the tests that reach it. The command of a test uses the nearest `phpunit.xml` or `phpunit.xml.dist`.
+- **Decorators** of a changed service in the order in which they run, and for a changed decorator the service that it wraps.
+- **Events** that the code dispatches, with their listeners and priorities, and for a changed listener the places that dispatch its event.
+
+Decorators, listeners, message handlers and commands come from the service container that Symfony writes to `var/cache` in debug mode. If it is not there, the report says so and shows the rest. This command creates it:
+
+```bash
+APP_ENV=dev APP_DEBUG=1 bin/console cache:clear
+```
+
+The report also says when the container can be older than your code, and when the plugin that you changed is not active.
+
+**Versions.** The rules cover Shopware 6.4.8 to 6.7. On a real shop only 6.7.17.1 was checked so far: all 548 event listeners, with their order, and all 49 decorators are the same as in the answers of `bin/console`.
+
+**Not supported yet:** `project`, `module`, `pr`, `--coverage` and the MCP server. Twig, JavaScript, apps and the repository `shopware/shopware` itself are not followed. A changed service configuration is listed, but not followed. A route is not shown if its path is not a plain text, for example a constant.
 
 ## Details that are easy to get wrong
 

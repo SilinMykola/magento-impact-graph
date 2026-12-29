@@ -47,7 +47,7 @@ final class TextRenderer
             }
             $out[] = '';
         }
-        foreach (['Changed files without symbols' => $graph->skipped, 'Notes' => $graph->warnings] as $title => $lines) {
+        foreach (['Changed files that are not followed' => $graph->skipped, 'Notes' => $graph->warnings] as $title => $lines) {
             if ($lines) {
                 array_push($out, "## $title", ...array_map(static fn($l) => "- $l", $lines));
                 $out[] = '';

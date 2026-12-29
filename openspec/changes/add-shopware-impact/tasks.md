@@ -22,7 +22,7 @@
 - [ ] 4.1 Routes from attributes and comments
 - [ ] 4.2 Message handlers, scheduled tasks, console commands
 - [ ] 4.3 Tests and their commands
-- [ ] 4.4 Names of Shopware in the texts and on the HTML page; the heading "Changed files without symbols" also has to fit service files with changed methods
+- [ ] 4.4 Names of Shopware in the texts and on the HTML page
 
 ## 5. Check on real shops
 - [ ] 5.1 6.7.17.1: decorators and listeners equal the answer of `bin/console debug:container` and `debug:event-dispatcher`

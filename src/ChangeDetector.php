@@ -6,7 +6,7 @@ namespace ImpactGraph;
 /** Turns a diff into changed methods, changed templates and changed XML declarations. */
 final class ChangeDetector
 {
-    /** @var list<string> changed files that produce no symbols, with the reason */
+    /** @var list<string> changed files that are not followed, with the reason */
     public array $skipped = [];
     /** @var array<string, array{path: ?string, classes: list<ClassInfo>}> changed PHP file or template => its path and classes before the change */
     public array $before = [];

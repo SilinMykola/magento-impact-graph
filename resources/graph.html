@@ -242,7 +242,7 @@ function e2e(r) {
 
 // The network: a force layout on a canvas. Dots repel each other, links pull like springs, and dots of one group stay together.
 const HUES = ['#4e9bff', '#ff9f40', '#ff6b6b', '#4fd1c5', '#7ed957', '#ffd84d', '#c792ea', '#ff9ac1', '#c69c6d', '#9fb3c8', '#5ce1e6', '#b8e986'];
-const KINDS = { changed: ['Changed code', '#ff8a3d'], method: ['Method', '#4e9bff'], plugin: ['Plugin', '#c77dff'], event: ['Event or observer', '#2dd4bf'], interface: ['Interface or template', '#ffd84d'], test: ['Test', '#7ed957'] };
+const KINDS = { changed: ['Changed code', '#ff8a3d'], method: ['Method', '#4e9bff'], plugin: ['Plugin or decorator', '#c77dff'], event: ['Event or observer', '#2dd4bf'], interface: ['Interface or template', '#ffd84d'], test: ['Test', '#7ed957'] };
 const STARTS = { route: 'Routes, cron, commands', event: 'Events', xml: 'Layout and other XML', target: 'Code its plugins change', plugin: 'Plugins of other modules', module: 'Other modules', interface: 'Interfaces and DI arguments' };
 const net = $('net'), pen = net.getContext('2d'), hiddenGroups = new Set();
 let groups = new Map(), cam = { x: 0, y: 0, k: 1 }, heat = 0, frame = 0, light = null, over = null, held = null, follow = true, springs = [], onScreen = new Set();
@@ -392,7 +392,7 @@ function groupLegend() {
 }
 
 function overview() {
-  const legend = MODULE ? [['changed', 'Route, cron job, command'], ['event', 'Event or observer'], ['plugin', 'Plugin or its target'], ['test', 'Layout, UI component, XML'], ['interface', 'Interface, virtual type, another module'], ['method', 'Class']] : [['changed', 'Changed code'], ['method', 'Method'], ['plugin', 'Plugin'], ['event', 'Event or observer'], ['interface', 'Interface or template'], ['test', 'Test']];
+  const legend = MODULE ? [['changed', 'Route, cron job, command'], ['event', 'Event or observer'], ['plugin', 'Plugin or its target'], ['test', 'Layout, UI component, XML'], ['interface', 'Interface, virtual type, another module'], ['method', 'Class']] : [['changed', 'Changed code'], ['method', 'Method'], ['plugin', 'Plugin or decorator'], ['event', 'Event or observer'], ['interface', 'Interface or template'], ['test', 'Test']];
   const colors = byCoverage ? Object.values(COVERAGE).map(([text, c]) => [c, text]) : legend.map(([c, text]) => [`var(--${c})`, text]);
   $('info').replaceChildren(...(focus ? [backButton()] : []), ...(network && MODULE ? [el('h2', { textContent: 'Groups' }), groupLegend()] : []), ...check(), ...conflicts(PROJECT && !$('core').checked ? G.conflicts.filter(c => [c.winner, ...c.others].some(p => !p.module.startsWith('Magento_'))) : G.conflicts), ...section('Order of several plugins', data().pluginOrder.map(o => el('li', {}, view.nodes.some(n => n.id === o.node) && o.node !== o.method ? `${o.method.split('::')[1]}() of ` : '', go(o.node)))), el('h2', { textContent: 'How to read this' }),
     ...(PROJECT ? [el('div', { textContent: 'Every dot is a module. An arrow goes to the module that it uses, changes by a plugin or a preference, or observes. A red line: the code uses a module that composer.json does not name. White rings: modules that are not from Magento. At first you see these and what they touch; turn on Magento core to see everything.' })] : []),

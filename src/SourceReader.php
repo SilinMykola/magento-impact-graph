@@ -15,7 +15,7 @@ use PhpParser\ParserFactory;
 final class SourceReader
 {
     /** Change it when ClassInfo or the way it is filled changes: the index is then built again. */
-    public const FORMAT = 4;
+    public const FORMAT = 5;
 
     private const MAX_DEPTH = 8;
     private const NOT_CLASSES = [
@@ -148,7 +148,7 @@ final class SourceReader
                     $calls[] = [$node->name->toString(), $this->receiver($node, 0), $node->getStartLine(),
                         $argument instanceof Node\Scalar\String_ ? $argument->value : null];
                     if ($argument && $node->name->toLowerString() === 'dispatch') {
-                        $calls[array_key_last($calls)][] = [$this->expression($argument), count($node->args) > 1];
+                        $calls[array_key_last($calls)][] = [$this->expression($argument), $this->eventName($node->args[1] ?? null)];
                     }
                 }
             }
@@ -194,6 +194,19 @@ final class SourceReader
             $e instanceof Expr\BinaryOp\Coalesce => ['any', [$next($e->left), $next($e->right)]],
             $e instanceof Expr\ArrayDimFetch => ['element', $next($e->var)],
             default => null,
+        };
+    }
+
+    /** @return array{string, string}|string|false|null text, [class, constant], false for another expression, or null without an argument */
+    private function eventName(?Node $argument): array|string|false|null
+    {
+        $name = $argument instanceof Node\Arg ? $argument->value : $argument;
+        return match (true) {
+            $name === null => null,
+            $name instanceof Node\Scalar\String_ => $name->value,
+            $name instanceof Expr\ClassConstFetch && $name->class instanceof Node\Name && $name->name instanceof Node\Identifier
+                => [$this->className($name->class), $name->name->toString()],
+            default => false,
         };
     }
 

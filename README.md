@@ -229,6 +229,8 @@ To run without it, add `--no-index`. The result is the same, only slower. For th
 - **Possible** links: the caller knows only a parent class or interface, and DI does not map it to the changed class.
 - **Not certain** calls have a matching method name on a receiver of unknown type. They are listed, never dropped silently.
 
+An object that is called as a function, `$tool()`, leads to its `__invoke`. If its type is not known, the call is not listed, because it is nearly always a closure.
+
 Not followed: variable method names, event names built at runtime, and trait methods that are renamed with `as` or chosen with `insteadof`. A change of a `use` line alone is listed, but not followed. An empty result means "nothing found", not "safe".
 
 ## Develop

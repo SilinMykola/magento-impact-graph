@@ -30,7 +30,8 @@ final class CallFinder
             return ['calls' => [], 'unresolved' => []];
         }
         $names = implode('|', array_map(static fn($m) => preg_quote($m, '/'), array_keys($byMethod)));
-        $pattern = "/(?:->|::)\\s*(?:$names)\\s*\\(/i";
+        $object = isset($byMethod['__invoke']) ? '|(?:\$\w+|[)\]}])\s*\(' : '';
+        $pattern = "/(?:->|::)\\s*(?:$names)\\s*\\($object/i";
         foreach ($this->project->files() as $file) {
             if (str_ends_with($file, '.xml')) {
                 continue;
@@ -54,14 +55,17 @@ final class CallFinder
 
     private function inMethod(ClassInfo $class, string $method, array $byMethod, array &$calls, array &$unresolved): void
     {
-        foreach ($class->methods[$method]['calls'] as [$name, $expression, $line]) {
+        foreach ($class->methods[$method]['calls'] as [$called, $expression, $line]) {
+            $name = $called === '()' ? '__invoke' : $called;
             if (!isset($byMethod[strtolower($name)])) {
                 continue;
             }
             $receivers = $this->types->resolve($expression, $class, $method);
             foreach ($byMethod[strtolower($name)] as $key => $target) {
                 if (!$receivers) {
-                    $unresolved[$key][] = $this->project->relative($class->file) . ':' . $line;
+                    if ($called !== '()') { // Nearly always a closure, for example $proceed() in a plugin.
+                        $unresolved[$key][] = $this->project->relative($class->file) . ':' . $line;
+                    }
                     continue;
                 }
                 foreach ($receivers as $receiver) {

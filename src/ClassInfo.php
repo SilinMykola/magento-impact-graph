@@ -18,7 +18,7 @@ final class ClassInfo
      *     'params' => list of [class, line], for classes named in the signature
      *     'returns' => list of classes, "static" for the object itself
      *     'vars' => variable => list of expressions
-     *     'calls' => list of [method, receiver expression, line, first argument if it is a string,
+     *     'calls' => list of [method or "()" for an object called as a function, receiver expression, line, first argument if it is a string,
      *         for "dispatch" also [expression of the first argument, second argument, see SourceReader::eventName()]]
      *     'refs' => class => first line]
      * @param array<string, list<string>> $propertyTypes property => declared types

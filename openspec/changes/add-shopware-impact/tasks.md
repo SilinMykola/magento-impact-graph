@@ -19,10 +19,10 @@
 - [x] 3.5 Events in both directions
 
 ## 4. Shopware: what to check
-- [ ] 4.1 Routes from attributes and comments
-- [ ] 4.2 Message handlers, scheduled tasks, console commands, from the tags in the container
-- [ ] 4.3 Tests and their commands
-- [ ] 4.4 Names of Shopware in the texts and on the HTML page
+- [x] 4.1 Routes from attributes and comments
+- [x] 4.2 Message handlers, scheduled tasks, console commands, from the lists that Symfony builds in the container
+- [x] 4.3 Tests and their commands
+- [x] 4.4 Names of Shopware in the texts and on the HTML page
 
 ## 5. Check on real shops
 - [ ] 5.1 6.7.17.1: decorators and listeners equal the answer of `bin/console debug:container` and `debug:event-dispatcher`

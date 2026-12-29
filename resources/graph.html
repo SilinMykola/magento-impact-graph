@@ -228,7 +228,7 @@ function check() {
   return [el('h2', { textContent: 'What to check' }),
     ...section('Ways into the affected code', [...new Set(c.entryPoints.map(e => e.node))].map(id => el('li', {}, ...c.entryPoints.filter(e => e.node === id).flatMap(e => [e.label, el('br')]), go(id, id.split('\\').slice(-2).join('\\'))))),
     ...section('No test was found that reaches', c.untested.map(id => el('li', {}, go(id)))),
-    ...section('Tests to run from the Magento root', c.commands.map(command)), ...(c.e2e ? e2e(c.e2e) : [])];
+    ...section('Tests to run from the root of the project', c.commands.map(command)), ...(c.e2e ? e2e(c.e2e) : [])];
 }
 function e2e(r) {
   const known = id => go(id, id.split('\\').slice(-2).join('\\'));

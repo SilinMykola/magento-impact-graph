@@ -18,7 +18,7 @@ In debug mode Symfony writes the finished container to `var/cache/<environment>_
 - decorators: the tag `container.decorator` names the decorated service;
 - listeners: `addListener` calls with event, service, method and priority;
 - the services that each constructor receives;
-- message handlers, scheduled tasks and console commands, as tags.
+- the lists that Symfony builds of messages with their handlers, and of console commands with their names.
 
 On the shop used for the measurements it has 5,236 services, 49 decorators and 543 listeners.
 

@@ -1139,7 +1139,7 @@ XML,
         - route: `GET /V1/foo/:id (Acme\Demo\Model\Foo::load)`
         - cron: `acme_job (Acme\Demo\Model\Consumer::viaFactory)`
 
-        **Tests that reach it, to run from the Magento root:**
+        **Tests that reach it, to run from the root of the project:**
 
         - unit: `vendor/bin/phpunit -c dev/tests/unit/phpunit.xml.dist 'app/code/Acme/Demo/Test/Unit/FooTest.php'`
 

@@ -48,17 +48,35 @@ abstract class Project
      */
     public static function find(string $directory, array $platforms): array
     {
-        for ($d = realpath($directory) ?: $directory; ; $d = dirname($d)) {
-            foreach ($platforms as $platform) {
-                if ($platform::isRoot($d)) {
-                    return [$platform, $d];
+        // A module can be a link to a folder outside the project: the path as written comes before the real one.
+        foreach (array_filter([self::absolute($directory), realpath($directory)]) as $start) {
+            for ($d = $start; ; $d = dirname($d)) {
+                foreach ($platforms as $platform) {
+                    if ($platform::isRoot($d)) {
+                        return [$platform, realpath($d) ?: $d];
+                    }
+                }
+                if ($d === dirname($d)) {
+                    break;
                 }
             }
-            if ($d === dirname($d)) {
-                $names = implode(' or ', array_map(static fn($platform) => $platform::NAME, $platforms));
-                throw new \InvalidArgumentException("No $names project found at or above: $directory");
+        }
+        $names = implode(' or ', array_map(static fn($platform) => $platform::NAME, $platforms));
+        throw new \InvalidArgumentException("No $names project found at or above: $directory");
+    }
+
+    /** Like realpath(), but links stay as they are written. */
+    private static function absolute(string $path): string
+    {
+        $parts = [];
+        foreach (explode('/', str_starts_with($path, '/') ? $path : getcwd() . "/$path") as $part) {
+            if ($part === '..') {
+                array_pop($parts);
+            } elseif ($part !== '' && $part !== '.') {
+                $parts[] = $part;
             }
         }
+        return '/' . implode('/', $parts);
     }
 
     public function locate(string $class): ?string

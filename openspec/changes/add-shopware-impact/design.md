@@ -13,14 +13,14 @@ So the place of the service descriptions depends on the version. The tool does n
 
 ## Decision 1: read the compiled container
 
-In debug mode Symfony writes the finished container to `var/cache/<environment>_h<hash>/<Kernel>DebugContainer.xml`. The code of Symfony 5.4, 6.4, 7.0 and 7.4 does it, with the tags that are needed here; 5.3 does not write the tag of decorators, so Shopware before 6.4.8 is not supported. The file itself was seen only on 6.7.17.1: task 5.2 checks the other versions on real installations. The file has, after all rules of Symfony were applied:
+In debug mode Symfony writes the finished container to `var/cache/<environment>_h<hash>/<Kernel>DebugContainer.xml`. Shopware before 6.4.8 has Symfony 5.3 and is not supported. The file was read on real installations of 6.4.20.2, 6.5.8.19, 6.6.10.34, 6.7.0.0 and 6.7.17.1. The file has, after all rules of Symfony were applied:
 
-- decorators: the tag `container.decorator` names the decorated service;
+- decorators: the wrapped service has the name `<decorator>.inner`, and the decorated name is an alias of the last decorator. Symfony 6 and 7 add the tag `container.decorator`, but only to the last decorator, with the innermost service, and not if the decorated name was an alias already. Symfony 5.4 writes no tag;
 - listeners: `addListener` calls with event, service, method and priority;
 - the services that each constructor receives;
 - the lists that Symfony builds of messages with their handlers, and of console commands with their names.
 
-On the shop used for the measurements it has 5,236 services, 49 decorators and 543 listeners.
+On the shop used for the measurements it had 5,236 services, 49 decorators with a tag and 543 listeners.
 
 **Rejected: read the service files.** This needs one reader for XML and one for PHP code, plus a copy of Symfony's rules for priorities, autowiring and compiler passes. It would have to follow every version.
 

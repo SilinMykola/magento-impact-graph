@@ -184,7 +184,7 @@ Two views: **Steps**, from the cause to its effects, and **Network**, a live map
 
 | Option | Meaning |
 |---|---|
-| `--path=DIR` | a path inside the Magento project, default: current directory |
+| `--path=DIR` | a path inside the Magento or Shopware project, default: current directory |
 | `--depth=N` | levels of callers to follow for a change, default 2 |
 | `--coverage=DIR` | the `coverage` folder of a MageLens run, for `diff`, `pr` and `symbol`: [also list the E2E tests](#which-e2e-tests-to-run) |
 | `--remote=NAME` | the git remote that has the pull request, for `pr`. Default: `upstream`, or `origin` without it |
@@ -215,7 +215,7 @@ The last two also take `coverage`, the folder of a MageLens run, to list the E2E
 
 Parsing PHP takes most of the time, so the tool keeps what it has read in an index. It is on by default.
 
-- **Where:** `var/impact-graph/index` in the Magento project, one file. For Magento Open Source it is about 15–20 MB. The folder has its own `.gitignore`, so it does not get into git. If the project has no writable `var` folder, the tool works without an index.
+- **Where:** `var/impact-graph/index` in the Magento or Shopware project, one file. For Magento Open Source it is about 15–20 MB. The folder has its own `.gitignore`, so it does not get into git. If the project has no writable `var` folder, the tool works without an index.
 - **What:** classes, method calls and types from PHP files. XML is quick to read and is read again on every run.
 - **When:** it is filled as files are needed. The first run on a project is the slowest, for example 19 seconds for `Quote::collectTotals` and 3.5 seconds after that.
 - **Is it up to date?** Yes. Every file is compared by its content, also after you edit it or switch branches.

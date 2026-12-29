@@ -9,7 +9,7 @@ How the tool chooses between the rules of Magento and Shopware, and how the shar
 The tool SHALL find the root of the project at or above the given path and SHALL choose the rules of Magento or Shopware by itself.
 
 #### Scenario: Shopware project
-- **WHEN** the path is inside a project with `shopware/core` in `vendor`
+- **WHEN** the path is inside a project with `vendor/shopware/core` and `bin/console`
 - **THEN** the rules of Shopware are used
 
 #### Scenario: Magento project

@@ -15,7 +15,7 @@
 | [`module`](#a-module) | What makes Magento run this module, and how do its classes work together? |
 | [`project`](#a-project) | How are all modules of this shop connected, and where do they conflict? |
 
-Each graph is an interactive HTML page in one file, a text report for the terminal, JSON, or an answer to your AI agent through [MCP](#connect-an-ai-agent). It works with Magento Open Source and Mage-OS. No project code is executed, and no database, container or running store is needed.
+Each graph is an interactive HTML page in one file, a text report for the terminal, JSON, or an answer to your AI agent through [MCP](#connect-an-ai-agent). It works with Magento Open Source and Mage-OS, and [`diff` and `symbol` also with Shopware 6](#shopware-6). No project code is executed, and no database, container or running store is needed.
 
 ## Quick start
 
@@ -141,6 +141,35 @@ impact-graph project --format=html --output=project.html
 
 Every enabled module is a dot. The map opens with the modules that are not from Magento and what they touch; turn on *Magento core* to see everything. You can search, filter by kind of link (code, plugins, preferences, observers, DI arguments), or keep only one module with its neighbours. Red lines are dependencies that the code has and `composer.json` does not name.
 
+## Shopware 6
+
+`diff` and `symbol` also work in a Shopware 6 project. The tool finds out by itself which platform it is in. No release has this yet, so take the branch `develop`:
+
+```bash
+git clone --branch develop https://github.com/SilinMykola/magento-impact-graph.git
+cd magento-impact-graph && composer install
+bin/impact-graph diff origin/main --path=/path/to/shopware
+bin/impact-graph symbol 'Shopware\Core\Content\Product\SalesChannel\Listing\ProductListingRoute::load' --path=/path/to/shopware
+```
+
+The report has the same parts as for Magento:
+
+- **What to check:** routes, message handlers, scheduled tasks and console commands that lead to the change, and the tests that reach it. The command of a test uses the nearest `phpunit.xml` or `phpunit.xml.dist`.
+- **Decorators** of a changed service in the order in which they run, and for a changed decorator the service that it wraps.
+- **Events** that the code dispatches, with their listeners and priorities, and for a changed listener the places that dispatch its event.
+
+Decorators, listeners, message handlers and commands come from the service container that Symfony writes to `var/cache` in debug mode. If it is not there, the report says so and shows the rest. Run this command in the folder of the shop to create it:
+
+```bash
+APP_ENV=dev APP_DEBUG=1 bin/console cache:clear
+```
+
+The report also says when the container can be older than your code, and when the plugin that you changed is not active.
+
+**Versions.** The rules cover Shopware 6.4.8 to 6.7. On a real shop only 6.7.17.1 was checked so far: all 548 event listeners, with their order, and all 49 decorators are the same as in the answers of `bin/console`.
+
+**Not supported yet:** `project`, `module`, `pr`, `--coverage` and the MCP server. Twig, JavaScript, apps and the repository `shopware/shopware` itself are not followed. A changed service configuration is listed, but not followed. A route is not shown if the tool cannot read its path, for example the value of an enum.
+
 ## Details that are easy to get wrong
 
 - **Plugin order.** If several plugins meet on a method, you see the order in which Magento runs them, for each area where it differs: `sortOrder`, module load order, inheritance and "around" plugins included. On a Magento 2.4.9 project the order was compared with the one that Magento itself builds, for 2642 combinations of method and area: all of them were the same.
@@ -155,7 +184,7 @@ Two views: **Steps**, from the cause to its effects, and **Network**, a live map
 
 | Option | Meaning |
 |---|---|
-| `--path=DIR` | a path inside the Magento project, default: current directory |
+| `--path=DIR` | a path inside the Magento or Shopware project, default: current directory |
 | `--depth=N` | levels of callers to follow for a change, default 2 |
 | `--coverage=DIR` | the `coverage` folder of a MageLens run, for `diff`, `pr` and `symbol`: [also list the E2E tests](#which-e2e-tests-to-run) |
 | `--remote=NAME` | the git remote that has the pull request, for `pr`. Default: `upstream`, or `origin` without it |
@@ -186,7 +215,7 @@ The last two also take `coverage`, the folder of a MageLens run, to list the E2E
 
 Parsing PHP takes most of the time, so the tool keeps what it has read in an index. It is on by default.
 
-- **Where:** `var/impact-graph/index` in the Magento project, one file. For Magento Open Source it is about 15–20 MB. The folder has its own `.gitignore`, so it does not get into git. If the project has no writable `var` folder, the tool works without an index.
+- **Where:** `var/impact-graph/index` in the Magento or Shopware project, one file. For Magento Open Source it is about 15–20 MB. The folder has its own `.gitignore`, so it does not get into git. If the project has no writable `var` folder, the tool works without an index.
 - **What:** classes, method calls and types from PHP files. XML is quick to read and is read again on every run.
 - **When:** it is filled as files are needed. The first run on a project is the slowest, for example 19 seconds for `Quote::collectTotals` and 3.5 seconds after that.
 - **Is it up to date?** Yes. Every file is compared by its content, also after you edit it or switch branches.

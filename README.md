@@ -158,7 +158,7 @@ The report has the same parts as for Magento:
 - **Decorators** of a changed service in the order in which they run, and for a changed decorator the service that it wraps.
 - **Events** that the code dispatches, with their listeners and priorities, and for a changed listener the places that dispatch its event.
 
-Decorators, listeners, message handlers and commands come from the service container that Symfony writes to `var/cache` in debug mode. If it is not there, the report says so and shows the rest. This command creates it:
+Decorators, listeners, message handlers and commands come from the service container that Symfony writes to `var/cache` in debug mode. If it is not there, the report says so and shows the rest. Run this command in the folder of the shop to create it:
 
 ```bash
 APP_ENV=dev APP_DEBUG=1 bin/console cache:clear
@@ -168,7 +168,7 @@ The report also says when the container can be older than your code, and when th
 
 **Versions.** The rules cover Shopware 6.4.8 to 6.7. On a real shop only 6.7.17.1 was checked so far: all 548 event listeners, with their order, and all 49 decorators are the same as in the answers of `bin/console`.
 
-**Not supported yet:** `project`, `module`, `pr`, `--coverage` and the MCP server. Twig, JavaScript, apps and the repository `shopware/shopware` itself are not followed. A changed service configuration is listed, but not followed. A route is not shown if its path is not a plain text, for example a constant.
+**Not supported yet:** `project`, `module`, `pr`, `--coverage` and the MCP server. Twig, JavaScript, apps and the repository `shopware/shopware` itself are not followed. A changed service configuration is listed, but not followed. A route is not shown if the tool cannot read its path, for example the value of an enum.
 
 ## Details that are easy to get wrong
 

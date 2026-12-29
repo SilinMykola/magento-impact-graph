@@ -12,15 +12,15 @@
 - [x] 2.2 `symbol` and `diff` show callers; other commands refuse Shopware
 
 ## 3. Shopware: container
-- [ ] 3.1 Read services, constructor arguments, decorators, listeners and tags
-- [ ] 3.2 Warnings: missing, old, several, plugin not active
-- [ ] 3.3 Certain and possible callers through abstract classes
-- [ ] 3.4 Decorators in both directions, in order
-- [ ] 3.5 Events in both directions
+- [x] 3.1 Read services, constructor arguments, decorators and listeners
+- [x] 3.2 Warnings: missing, old, several, plugin not active
+- [x] 3.3 Certain and possible callers through abstract classes
+- [x] 3.4 Decorators in both directions, in order
+- [x] 3.5 Events in both directions
 
 ## 4. Shopware: what to check
 - [ ] 4.1 Routes from attributes and comments
-- [ ] 4.2 Message handlers, scheduled tasks, console commands
+- [ ] 4.2 Message handlers, scheduled tasks, console commands, from the tags in the container
 - [ ] 4.3 Tests and their commands
 - [ ] 4.4 Names of Shopware in the texts and on the HTML page
 

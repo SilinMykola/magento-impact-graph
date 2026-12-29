@@ -7,9 +7,9 @@
 - [x] 1.4 `bin/impact-graph` names `composer install` if its packages are missing; CI installs a fresh clone and runs it
 
 ## 2. Shopware: callers
-- [ ] 2.0 Detect the platform; clear message for no project
-- [ ] 2.1 Files and classes of a project: core, packages, `custom/plugins`, `custom/static-plugins`, `src`
-- [ ] 2.2 `symbol` and `diff` show callers; other commands refuse Shopware
+- [x] 2.0 Detect the platform; clear message for no project
+- [x] 2.1 Files and classes of a project: core, packages, `custom/plugins`, `custom/static-plugins`, `src`
+- [x] 2.2 `symbol` and `diff` show callers; other commands refuse Shopware
 
 ## 3. Shopware: container
 - [ ] 3.1 Read services, constructor arguments, decorators, listeners and tags

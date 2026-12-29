@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace ImpactGraph\Magento;
 
 use ImpactGraph\{Analyzer, CoverageReport, TextRenderer};
+use ImpactGraph\Shopware\Project as Shopware;
 
 /** Model Context Protocol over stdio: one JSON-RPC message per line. Read-only. */
 final class McpServer
@@ -58,7 +59,11 @@ final class McpServer
     private function call(string $tool, array $arguments): array
     {
         try {
-            $project = new Project(Project::detect((string)($arguments['path'] ?? $this->directory)), $this->useIndex);
+            [$platform, $root] = Project::find((string)($arguments['path'] ?? $this->directory), [Project::class, Shopware::class]);
+            if ($platform !== Project::class) {
+                throw new \InvalidArgumentException('mcp does not support ' . $platform::NAME . ' yet');
+            }
+            $project = new Project($root, $this->useIndex);
             $analyzer = new Analyzer($project);
             $depth = max(1, min(4, (int)($arguments['depth'] ?? Analyzer::DEFAULT_DEPTH)));
             $coverage = isset($arguments['coverage']) ? new CoverageReport((string)$arguments['coverage']) : null;

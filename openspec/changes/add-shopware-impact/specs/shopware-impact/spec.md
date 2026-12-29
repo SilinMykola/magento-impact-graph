@@ -78,7 +78,7 @@ The tool SHALL say what it does not know and SHALL still show the callers.
 - **THEN** the report says that decorators and listeners are missing and names the command that creates the container
 
 #### Scenario: Old container
-- **WHEN** `composer.lock` or a service file is newer than the container
+- **WHEN** `composer.lock`, a service file, or a PHP file with `getSubscribedEvents()` or a service attribute such as `#[AsEventListener]` is newer than the container
 - **THEN** the report warns that decorators and listeners can be outdated
 
 #### Scenario: Plugin that is not active

@@ -400,7 +400,7 @@ function overview() {
     el('div', { textContent: `${network ? 'Drag the background to move, scroll to zoom. ' : ''}${G.editorRoot ? 'Double-click to open the file in PhpStorm.' : ''}` }),
     network ? (MODULE ? '' : groupLegend()) : el('ul', { className: 'legend' }, ...colors.map(([c, t]) => { const i = el('i'); i.style.cssText = `--c:${c}`; return el('li', {}, i, t); })),
     ...section('Notes', data().warnings.map(t => el('li', { textContent: t }))),
-    ...section(MODULE ? 'Classes without found links' : 'Changed files without symbols', data().skipped.map(t => el('li', { textContent: t }))));
+    ...section(MODULE ? 'Classes without found links' : 'Changed files that are not followed', data().skipped.map(t => el('li', { textContent: t }))));
 }
 $('filters').hidden = MODULE; $('mapFilters').hidden = !PROJECT; document.querySelector('.views').hidden = PROJECT;
 if (PROJECT) { $('search').placeholder = 'Find a module'; $('search').setAttribute('list', 'modules'); document.body.append(el('datalist', { id: 'modules' }, ...G.nodes.map(n => el('option', { value: n.id })))); $('core').checked = !G.nodes.some(n => n.kind === 'module'); document.querySelectorAll('#mapFilters input').forEach(b => b.onchange = () => { focus = null; draw(); }); }

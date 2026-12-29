@@ -2,8 +2,10 @@
 <?php
 declare(strict_types=1);
 
-use ImpactGraph\{Analyzer, CoverageReport, HtmlRenderer, MarkdownRenderer, TextRenderer};
-use ImpactGraph\Magento\{McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest};
+use ImpactGraph\{Analyzer, CoverageReport, HtmlRenderer, MarkdownRenderer, Project, TextRenderer};
+use ImpactGraph\Magento\{McpServer, ModuleAnalyzer, ModuleTextRenderer, ProjectAnalyzer, ProjectTextRenderer, PullRequest};
+use ImpactGraph\Magento\Project as Magento;
+use ImpactGraph\Shopware\Project as Shopware;
 
 foreach ([$_composer_autoload_path ?? '', __DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
     if ($autoload && is_file($autoload)) {
@@ -20,6 +22,7 @@ ini_set('display_errors', 'stderr');
 
 $usage = <<<'TXT'
 Draws a Magento 2 project, a module, or what a change affects.
+"diff" and "symbol" also work in a Shopware 6 project.
 
   impact-graph project               a map of all enabled modules
   impact-graph module Vendor_Module [Folder]
@@ -29,7 +32,7 @@ Draws a Magento 2 project, a module, or what a change affects.
   impact-graph symbol Class[::method]
   impact-graph mcp                   MCP server on stdin/stdout
 
-  --path=DIR      a path inside the Magento project (default: current directory)
+  --path=DIR      a path inside the project (default: current directory)
   --depth=N       levels of callers to follow (default 2)
   --coverage=DIR  the "coverage" folder of a MageLens run: also list the E2E tests that ran the code
                   (for diff, pr and symbol)
@@ -78,10 +81,14 @@ try {
         exit(0);
     }
     $depth = max(1, (int)$options['depth']);
-    $root = Project::detect($options['path']);
+    [$platform, $root] = Project::find($options['path'], [Magento::class, Shopware::class]);
+    $magentoOnly = in_array($command, ['project', 'module', 'pr'], true) ? $command : ($options['coverage'] === null ? null : '--coverage');
+    if ($platform !== Magento::class && $magentoOnly) {
+        throw new InvalidArgumentException("$magentoOnly does not support " . $platform::NAME . ' yet');
+    }
     $pullRequest = $command === 'pr' ? new PullRequest($root, (int)$arguments[1], $options['remote']) : null;
-    $project = new Project($pullRequest->root ?? $root, $useIndex);
-    $modules = new ModuleAnalyzer($project);
+    $project = new $platform($pullRequest->root ?? $root, $useIndex);
+    $modules = $platform === Magento::class ? new ModuleAnalyzer($project) : null;
     $coverage = $options['coverage'] === null ? null : new CoverageReport($options['coverage']);
     $graph = match ($command) {
         'project' => (new ProjectAnalyzer($project))->project(),

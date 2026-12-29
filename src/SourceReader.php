@@ -15,7 +15,7 @@ use PhpParser\ParserFactory;
 final class SourceReader
 {
     /** Change it when ClassInfo or the way it is filled changes: the index is then built again. */
-    public const FORMAT = 5;
+    public const FORMAT = 6;
 
     private const MAX_DEPTH = 8;
     private const NOT_CLASSES = [
@@ -151,6 +151,8 @@ final class SourceReader
                         $calls[array_key_last($calls)][] = [$this->expression($argument), $this->eventName($node->args[1] ?? null)];
                     }
                 }
+            } elseif ($node instanceof Expr\FuncCall && $node->name instanceof Expr && $object = $this->expression($node->name)) {
+                $calls[] = ['()', $object, $node->getStartLine(), null];
             }
             if (($node instanceof Expr\New_ || $node instanceof Expr\StaticCall || $node instanceof Expr\ClassConstFetch)
                 && $node->class instanceof Node\Name && !$node->class->isSpecialClassName()

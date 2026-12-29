@@ -166,7 +166,7 @@ APP_ENV=dev APP_DEBUG=1 bin/console cache:clear
 
 The report also says when the container can be older than your code, and when the plugin that you changed is not active.
 
-**Versions.** The rules cover Shopware 6.4.8 to 6.7. On a real shop only 6.7.17.1 was checked so far: all 548 event listeners, with their order, and all 49 decorators are the same as in the answers of `bin/console`.
+**Versions.** The rules cover Shopware 6.4.8 to 6.7. They were checked on real installations of 6.4.20.2, 6.5.8.19, 6.6.10.34, 6.7.0.0 and 6.7.17.1. In all of them the event listeners and their order are the same as in the answer of `bin/console debug:event-dispatcher`.
 
 **Not supported yet:** `project`, `module`, `pr`, `--coverage` and the MCP server. Twig, JavaScript, apps and the repository `shopware/shopware` itself are not followed. A changed service configuration is listed, but not followed. A route is not shown if the tool cannot read its path, for example the value of an enum.
 
@@ -228,6 +228,8 @@ To run without it, add `--no-index`. The result is the same, only slower. For th
 - **Certain** links are proven by declared types, inheritance and `di.xml`, virtual types and arguments included. One area of Magento is enough: a call that reaches the class only in the admin panel is certain too.
 - **Possible** links: the caller knows only a parent class or interface, and DI does not map it to the changed class.
 - **Not certain** calls have a matching method name on a receiver of unknown type. They are listed, never dropped silently.
+
+An object that is called as a function, `$tool()`, leads to its `__invoke`. If its type is not known, the call is not listed, because it is nearly always a closure.
 
 Not followed: variable method names, event names built at runtime, and trait methods that are renamed with `as` or chosen with `insteadof`. A change of a `use` line alone is listed, but not followed. An empty result means "nothing found", not "safe".
 

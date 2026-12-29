@@ -113,6 +113,30 @@ XML,
         self::assertSame(['app/code/Acme/Demo/Model/Consumer.php:12'], $graph->unresolved['Acme\Demo\Model\Foo::load']);
     }
 
+    public function testAnObjectCalledAsAFunction(): void
+    {
+        $this->write('app/code/Acme/Demo/Model/Tool.php', '<?php namespace Acme\Demo\Model; class Tool { public function __invoke() {} }');
+        $methods = [
+            'Property' => 'private Tool $tool; public function run() { return ($this->tool)(1); }',
+            'Created' => 'public function run() { return (new Tool())(); }',
+            'Variable' => 'public function run() { $tool = new Tool(); return $tool (1); }',
+            'Element' => '/** @var Tool[] */ private array $tools; public function run() { return $this->tools[0](); }',
+            'Named' => 'public function run(Tool $tool) { return $tool->__invoke(); }',
+            'Other' => 'public function run(Foo $foo, callable $next, \Closure $end) { trim(""); $foo(); $next(); $end(); (static fn() => 1)(); }',
+            'Unknown' => 'public function run($tool) { $tool->__invoke(); }',
+        ];
+        foreach ($methods as $class => $code) {
+            $this->write("app/code/Acme/Demo/Model/$class.php", "<?php namespace Acme\Demo\Model; class $class { $code }");
+        }
+        $graph = $this->analyzer()->symbol('Acme\Demo\Model\Tool::__invoke', 1);
+
+        $callers = array_map(static fn($edge) => $edge['to'], array_values($graph->edges));
+        sort($callers);
+        self::assertSame(array_map(static fn($class) => "Acme\Demo\Model\\$class::run", ['Created', 'Element', 'Named', 'Property', 'Variable']), $callers);
+        // "$next()" is nearly always a closure, so it is not listed as a possible call.
+        self::assertSame(['app/code/Acme/Demo/Model/Unknown.php:1'], $graph->unresolved['Acme\Demo\Model\Tool::__invoke']);
+    }
+
     public function testCallThroughInterfaceIsOnlyPossibleWhenDiUsesAnotherClass(): void
     {
         $di = 'app/code/Acme/Demo/etc/di.xml';

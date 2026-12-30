@@ -54,6 +54,16 @@ Then it follows the change through callers, plugins, preferences, virtual types,
 
 `diff` compares the working tree with the commit where your branch left the base. Without a base it shows uncommitted changes. New files must be known to git (`git add`).
 
+### A module with its own git
+
+If a module or a theme has its own git repository, start `diff` in its folder, or name the folder with `--path`:
+
+```bash
+cd app/code/Acme/Demo && /path/to/magento/vendor/bin/impact-graph diff origin/main
+```
+
+The base is a branch of the module, and the report shows what the change affects in the whole shop. This also works for a module that is a link to a folder outside the shop. In the root of the shop, `diff` compares the shop and names the modules that have their own git.
+
 ### A pull request from GitHub
 
 ```bash
@@ -67,6 +77,7 @@ You get the same report for a pull request without switching branches. Run it in
 - The pull request is analysed as GitHub merges it with the base branch. A pull request that is already merged has no such version: use `diff` for it.
 - Packages in `vendor` and the list of modules come from your project, unless they are in git and the pull request changes or deletes them. A change in `composer.lock` alone does not install other packages.
 - Links in the HTML page open the files of your project. The line numbers are those of the pull request.
+- `pr` works with the repository of the shop, not with that of a [module with its own git](#a-module-with-its-own-git).
 
 ### In every pull request on GitHub
 
@@ -153,7 +164,7 @@ Two views: **Steps**, from the cause to its effects, and **Network**, a live map
 
 | Option | Meaning |
 |---|---|
-| `--path=DIR` | a path inside the Magento project, default: current directory |
+| `--path=DIR` | a path inside the Magento project, default: current directory. `diff` compares the git repository that is the nearest to it |
 | `--depth=N` | levels of callers to follow for a change, default 2 |
 | `--coverage=DIR` | the `coverage` folder of a MageLens run, for `diff`, `pr` and `symbol`: [also list the E2E tests](#which-e2e-tests-to-run) |
 | `--remote=NAME` | the git remote that has the pull request, for `pr`. Default: `upstream`, or `origin` without it |

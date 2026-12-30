@@ -9,7 +9,7 @@ use ImpactGraph\{ClassRepository, Graph};
 final class Project extends \ImpactGraph\Project
 {
     public const NAME = 'Magento';
-    protected const LINKS = 'app/code/*,app/code/*/*,vendor/*/*';
+    protected const LINKS = 'app/code/*,app/code/*/*,app/design/*/*/*,vendor/*/*';
 
     /** @var list<string>|null */
     private ?array $files = null;

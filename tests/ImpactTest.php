@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace ImpactGraph\Tests;
 
-use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, MarkdownRenderer, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Git, Graph, HtmlRenderer, MarkdownRenderer, TextRenderer};
 use ImpactGraph\Magento\{McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest};
 use PHPUnit\Framework\TestCase;
 
@@ -1181,6 +1181,77 @@ XML,
         $pullRequest->remove();
     }
 
+    /** Without a limit git loads the history back to where the pull request left its base, for Magento the whole of it. */
+    public function testPullRequestInAShallowCloneLoadsNoHistory(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        [$project, $github] = [$this->root, "$this->root-github"];
+        // The base branch has gone on, and GitHub has merged the pull request with the new version.
+        $this->root = "$github/work";
+        $this->git('checkout', '-q', '-B', 'base', 'HEAD^1');
+        foreach (range(1, 3) as $i) {
+            $this->write('new.txt', (string)$i);
+            $this->commit();
+        }
+        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'merge', '-q', '--no-ff', '-m', 'x', 'pr');
+        $this->git('push', '-q', "$github/github.git", 'HEAD^1:refs/heads/base', '+HEAD:refs/pull/5/merge');
+        $this->git('clone', '-q', '--depth=3', '--branch=base', "file://$github/github.git", "$github/shallow");
+        $this->root = $project;
+
+        $pullRequest = new PullRequest("$github/shallow", 5);
+        $history = (string)shell_exec('git -C ' . escapeshellarg($pullRequest->root) . ' log --format=%H --all');
+        self::assertCount(3, array_unique(explode("\n", trim($history))), 'The merge, the base branch and the pull request');
+        self::assertSame(['Acme\Demo\Model\Foo::other'], $this->changed((new Analyzer(new Project($pullRequest->root)))->diff($pullRequest->base)));
+        $pullRequest->remove();
+        self::assertStringContainsString('not found', $this->pullRequestError(6));
+    }
+
+    public function testPullRequestIsNotLookedUpInTheProjectFromAModuleWithItsOwnGit(): void
+    {
+        $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
+        $module = "$this->root/app/code/Acme/Other";
+        self::assertStringStartsWith('# Pull request 5', $this->impact('pr', '5', "--path=$module/Model")[1]);
+        $this->git('init', '-q', $module);
+        foreach ([$module, "$module/Model", "$module/etc/module.xml"] as $path) {
+            self::assertSame([1, realpath($module) . ' has its own git. "pr" can only compare pull requests of the project: start it in ' . realpath($this->root)
+                . '. For a pull request of the module, check it out there and use "diff".'], $this->impact('pr', '5', "--path=$path"));
+        }
+        self::assertStringStartsWith('# Pull request 5', $this->impact('pr', '5')[1]);
+    }
+
+    public function testAModuleWithItsOwnGitIsComparedInItsGit(): void
+    {
+        if (!property_exists(Git::class, 'prefix')) {
+            self::markTestSkipped('Needs the next version of the engine.');
+        }
+        $this->write('.gitignore', '/app/code/Acme/Demo');
+        $this->git('rm', '-rq', '--cached', 'app/code/Acme/Demo');
+        $this->commit();
+        $module = "$this->root/app/code/Acme/Demo";
+        [$root, $this->root] = [$this->root, $module];
+        $this->git('init', '-q');
+        $this->commit();
+        $this->git('branch', 'base');
+        $this->root = $root;
+        $this->replace('Plugin/FooPlugin.php', 'return $this->help($r);', 'return 1;');
+        $this->write('app/code/Acme/Other/Model/Thing.php', "<?php\nnamespace Acme\Other\Model; class Thing { public function run() {} }");
+
+        [$code, $report] = $this->impact('diff', 'base', "--path=$module/etc");
+        self::assertSame(0, $code);
+        self::assertStringStartsWith('# Changes in app/code/Acme/Demo since ', $report);
+        self::assertStringContainsString('## Changed: Acme\Demo\Plugin\FooPlugin::afterLoad (app/code/Acme/Demo/Plugin/FooPlugin.php:', $report);
+        self::assertStringContainsString('- changes result of Acme\Demo\Api\FooInterface::load (app/code/Acme/Demo/etc/di.xml:', $report);
+        self::assertStringNotContainsString('## Changed: Acme\Other', $report);
+
+        $answer = (new McpServer($this->root))->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+            'params' => ['name' => 'magento_impact_of_diff', 'arguments' => ['path' => $module]]]);
+        self::assertStringStartsWith('# Changes in app/code/Acme/Demo since ', $answer['result']['content'][0]['text']);
+        $answer = (new McpServer($module))->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+            'params' => ['name' => 'magento_impact_of_diff', 'arguments' => ['path' => $this->root]]]);
+        self::assertStringContainsString('Git tracks these folders apart from the project, their changes are not in this report: app/code/Acme/Demo.',
+            $answer['result']['content'][0]['text']);
+    }
+
     public function testPullRequestCommandNamesTheRequestAndLinksToTheProject(): void
     {
         $this->pullRequest(fn() => $this->replace('Model/Foo.php', 'return 1;', 'return 2;'));
@@ -1200,6 +1271,26 @@ XML,
         self::assertStringContainsString('nowhere', $run('5', '--remote=nowhere'));
         self::assertSame(['.', '..'], scandir($temporary));
         self::assertSame($before, $this->state());
+    }
+
+    public function testAThemeWithItsOwnGitBehindALink(): void
+    {
+        if (!property_exists(Git::class, 'prefix')) {
+            self::markTestSkipped('Needs the next version of the engine.');
+        }
+        [$root, $theme] = [$this->root, "$this->root-github/theme"];
+        $this->root = $theme;
+        $this->write('Magento_Theme/templates/logo.phtml', '<p>1</p>');
+        $this->git('init', '-q');
+        $this->commit();
+        $this->write('Magento_Theme/templates/logo.phtml', '<p>2</p>');
+        $this->root = $root;
+        mkdir("$root/app/design/frontend/Acme", 0777, true);
+        symlink($theme, "$root/app/design/frontend/Acme/shop");
+
+        self::assertStringContainsString("\n## Changed: app/design/frontend/Acme/shop/Magento_Theme/templates/logo.phtml",
+            $this->impact('diff', "--path=$root/app/design/frontend/Acme/shop/Magento_Theme")[1]);
+        self::assertStringContainsString('their changes are not in this report: app/design/frontend/Acme/shop.', $this->impact('diff')[1]);
     }
 
     public function testMarkdownListsWhatToCheck(): void

@@ -24,7 +24,7 @@ The split into packages SHALL NOT change the output for a Magento project.
 
 #### Scenario: A file becomes a declaration file
 - **WHEN** a file such as `di.xml.sample` is renamed to `di.xml`
-- **THEN** its declarations are shown as added
+- **THEN** its declarations are shown as added, before and after the split
 
 #### Scenario: Same answers for an AI agent
 - **WHEN** an MCP client asks for the list of tools and calls one of them before and after the split

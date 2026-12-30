@@ -61,8 +61,6 @@ impact-graph pr 42110
 impact-graph pr 42110 --format=html --output=pr.html
 ```
 
-This command is newer than release 0.2.0. Until the next release, install the tool with `composer require --dev silin/magento-impact-graph:dev-develop`.
-
 You get the same report for a pull request without switching branches. Run it in a clone of the repository that the pull request belongs to. The tool looks for the pull request in the git remote `upstream`, or in `origin` if there is no `upstream`; `--remote=NAME` names another one.
 
 - The code goes into a temporary copy that is deleted at the end. Your branch, your files and your `.git` stay as they are. The copy of Magento Open Source needs about 300 MB of disk space.
@@ -93,10 +91,10 @@ jobs:
         with:
           fetch-depth: 2
       # A shop that gets Magento from Composer needs "composer install" here.
-      - uses: SilinMykola/magento-impact-graph@e9692e8820304eb8878b95dfd38598cec4ba114c
+      - uses: SilinMykola/magento-impact-graph@v0.3.0
 ```
 
-- No release has the action yet, so the example names a commit. It stays the same until you change it. From release 0.3.0 on this is true only for the tool: the [engine](https://github.com/SilinMykola/impact-graph-engine) is a package of its own, and every run takes the newest 0.1.x of it.
+- The example names a release. The tool stays the same until you change it; its [engine](https://github.com/SilinMykola/impact-graph-engine) is a package of its own, and every run takes the newest 0.1.x of it.
 - There is one comment per pull request; every run updates it. GitHub does not let a pull request from a fork write comments: there you find the report in the summary of the job.
 - The graph is a file of the run. You need to be signed in to GitHub to open it, and GitHub deletes it after 90 days by default.
 - If Magento is in a folder of the repository, name it: `with: { path: src }`.

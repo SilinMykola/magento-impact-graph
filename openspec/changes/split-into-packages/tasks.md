@@ -1,11 +1,11 @@
 # Tasks
 
 ## 1. Separate the platforms in this repository
-- [ ] 1.1 Save the reports of `develop` on the real shops as the baseline
-- [ ] 1.2 Move the common part of the command line into the engine; one entry for Magento, one for Shopware
-- [ ] 1.3 `Project::find()` looks for one platform; `McpServer` does not name Shopware
-- [ ] 1.4 The tests of Magento and Shopware do not use classes of each other
-- [ ] 1.5 The reports are identical to the baseline
+- [x] 1.1 Save the reports of `develop` on the real shops as the baseline
+- [x] 1.2 Move the common part of the command line into the engine; one entry for Magento, one for Shopware
+- [x] 1.3 `Project::find()` looks for one platform; `McpServer` does not name Shopware
+- [x] 1.4 The tests of Magento and Shopware do not use classes of each other
+- [x] 1.5 The reports are identical to the baseline
 
 ## 2. Engine
 - [ ] 2.1 Create the repository from the history of its files, with rewritten numbers of pull requests

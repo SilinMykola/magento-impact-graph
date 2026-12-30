@@ -14,13 +14,13 @@ The split was tried on 2026-12-30 on throwaway clones of `develop` (`b1bf296`), 
 
 Each package has its own `bin/impact-graph` and passes its platform to the engine.
 
-**Rejected: detect the platform among the installed packages.** It helps only if one installation has both tools. In a shop that never happens, and somebody who clones a tool chooses it by its name.
+**Rejected: detect the platform among the installed packages.** It helps only if one installation has both tools. In a shop that never happens, and somebody who clones a tool chooses it by its name. The detection was planned for one tool with both platforms; with separate tools it has no purpose.
 
 A Magento project in a folder of a Shopware project, or the other way round, is no longer noticed: each tool looks only for its own root.
 
 ## Decision 2: the common part of the command line goes into the engine
 
-`bin/impact-graph` has 122 lines, most of them for options, formats, output and errors. The engine gets them together with `diff` and `symbol`. The Magento tool adds `project`, `module`, `pr`, `mcp` and `--coverage`. Two copies would drift apart.
+`bin/impact-graph` has 122 lines, most of them for options, formats, output and errors. The engine gets them together with `diff` and `symbol`, in the class `Cli`. The Magento tool adds `project`, `module`, `pr`, `mcp` and `--coverage`. Two copies would drift apart.
 
 The check that the packages are installed stays in each `bin/impact-graph`, because it runs before the engine can be loaded.
 
@@ -44,6 +44,8 @@ The three packages have their own version numbers. The tools require `^0.1` of t
 
 A tool never requires a branch of the engine, not even on `develop`. Tried: `composer require --dev silin/magento-impact-graph:dev-develop` then fails in a shop, because the branch of the engine does not match its minimum stability. So the engine is released first, then the tool raises its requirement. For work on both at once, the engine is connected from a neighbouring folder on the own machine.
 
+A tag of the engine is not a release for users: it is not announced. The Shopware tool 0.1.0 and the Magento tool 0.3.0 are one release, on one day.
+
 ## Costs
 
 - **Two pull requests for most features.** Six pull requests changed the code of the tool on the way to Shopware (#11 to #16). Five of them changed the engine and a platform together. That was the time when the engine was made, so the share should fall, but this was not measured.
@@ -54,11 +56,11 @@ A tool never requires a branch of the engine, not even on `develop`. Tried: `com
 
 ## Order
 
-1. Separate the platforms inside this repository. `develop` works as before.
+1. Separate the platforms inside this repository. Shopware gets its own command, `bin/shopware-impact-graph`, which becomes `bin/impact-graph` in its repository. No release has Shopware yet, so this changes nothing for users of a release.
 2. Make the engine, release 0.1.0.
 3. Make the Shopware tool on top of it.
 4. Remove the engine and Shopware here, require `^0.1`.
 
-Until step 4 this repository is complete, so the split can stop after any step without harm. After step 4, going back means to revert one pull request.
+Until step 4 this repository has everything, so the split can stop after any step without harm. After step 4, going back means to revert one pull request.
 
 The specification `shopware-impact` moves with its code to the Shopware repository, unchanged. Its folder here is deleted in step 4.

@@ -21,7 +21,7 @@ No release has the Shopware support yet. A split before the next release changes
 ## Non-goals
 
 - No new feature for Magento or Shopware, and no change in a graph or a report.
-- No change of namespaces, of the command name `impact-graph`, of the MCP tools, or of the format and place of the index.
+- No change of namespaces, of the command name `impact-graph` in the shop, of the MCP tools, or of the format and place of the index.
 - The texts about Magento on the HTML page and in `Sections` stay in the engine. They are shown only for `project` and `module`, which only Magento has.
 - The engine is not a public library. It promises nothing to code other than these two tools.
 - No third platform, and no way for others to add one.

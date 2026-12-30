@@ -40,29 +40,21 @@ abstract class Project
     /** Is a folder the root of a project of this platform? */
     abstract public static function isRoot(string $directory): bool;
 
-    /**
-     * The nearest project at or above a folder.
-     *
-     * @param list<class-string<self>> $platforms
-     * @return array{class-string<self>, string} platform and root
-     */
-    public static function find(string $directory, array $platforms): array
+    /** The root of the nearest project of this platform at or above a folder. */
+    public static function find(string $directory): string
     {
         // A module can be a link to a folder outside the project: the path as written comes before the real one.
         foreach (array_filter([self::absolute($directory), realpath($directory)]) as $start) {
             for ($d = $start; ; $d = dirname($d)) {
-                foreach ($platforms as $platform) {
-                    if ($platform::isRoot($d)) {
-                        return [$platform, realpath($d) ?: $d];
-                    }
+                if (static::isRoot($d)) {
+                    return realpath($d) ?: $d;
                 }
                 if ($d === dirname($d)) {
                     break;
                 }
             }
         }
-        $names = implode(' or ', array_map(static fn($platform) => $platform::NAME, $platforms));
-        throw new \InvalidArgumentException("No $names project found at or above: $directory");
+        throw new \InvalidArgumentException('No ' . static::NAME . " project found at or above: $directory");
     }
 
     /** Like realpath(), but links stay as they are written. */

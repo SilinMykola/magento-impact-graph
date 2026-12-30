@@ -26,6 +26,7 @@
 - [x] 4.3 `CONTRIBUTING.md`: the order of releases, and work on the engine and a tool at once
 - [x] 4.4 The reports are identical to the baseline; `compare-with-magento.php` shows 0 differences
 - [ ] 4.5 The GitHub Action in a trial pull request
+- [ ] 4.6 Engine, right after the merge of this step: CI and `CONTRIBUTING.md` take `develop` of the two tools and connect the engine as a path package
 
 ## 5. Release
 - [ ] 5.1 Shopware tool 0.1.0 and Magento tool 0.3.0, as described in `CONTRIBUTING.md`

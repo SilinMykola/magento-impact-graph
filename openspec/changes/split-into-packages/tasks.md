@@ -16,7 +16,7 @@
 
 ## 3. Shopware tool
 - [ ] 3.1 Create the repository from the history of its files, with the specification `shopware-impact`
-- [ ] 3.2 `composer.json`, `bin/impact-graph`, README, CI with the test of a fresh clone, check of releases
+- [ ] 3.2 `composer.json`, `bin/impact-graph` (also in the help, which says `shopware-impact-graph` until then), README, CI with the test of a fresh clone, check of releases
 - [ ] 3.3 The reports on Shopware 6.7.17.1 are identical to the baseline
 - [ ] 3.4 Branch rules, Packagist
 

@@ -3,14 +3,15 @@
 set -euo pipefail
 
 marker='<!-- magento-impact-graph -->'
-link="[Open the graph]($PAGE) (you need to be signed in to GitHub). Made with [magento-impact-graph](https://github.com/SilinMykola/magento-impact-graph)."
+link="**[Open the graph]($PAGE)** (you need to be signed in to GitHub)"
 printf '\n%s\n' "$link" >> "$GITHUB_STEP_SUMMARY"
 
 files="$RUNNER_TEMP/impact-graph"
 {
-    echo "$marker"
+    # The link comes first: a long report must not hide it.
+    printf '%s\n%s\n\n' "$marker" "$link"
     cat "$files/report.md"
-    printf '\n%s\n' "$link"
+    printf '\n%s\n' 'Made with [magento-impact-graph](https://github.com/SilinMykola/magento-impact-graph).'
 } > "$files/comment.md"
 
 comment() {

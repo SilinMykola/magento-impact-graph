@@ -1287,8 +1287,8 @@ XML,
         $comments = json_decode((string)file_get_contents("$this->root-github/comments.json"), true);
         self::assertSame([1, 2, 3], array_column($comments, 'id'));
         self::assertSame('another tool', $comments[1]['body']);
-        self::assertStringStartsWith("<!-- magento-impact-graph -->\nsecond run\n", $comments[2]['body']);
-        self::assertStringContainsString('(https://github.test/artifact/9)', $comments[2]['body']);
+        self::assertStringStartsWith("<!-- magento-impact-graph -->\n**[Open the graph](https://github.test/artifact/9)** (you need to be signed in to GitHub)\n\nsecond run\n",
+            $comments[2]['body']);
         self::assertStringContainsString('(https://github.test/artifact/9)', (string)file_get_contents("$this->root-github/summary"));
     }
 

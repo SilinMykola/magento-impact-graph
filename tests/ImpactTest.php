@@ -578,6 +578,58 @@ XML,
         self::assertEquals($expected, $this->analyzer()->symbol('Acme\Demo\Model\Foo::load')->toArray());
     }
 
+    public function testCommandsAndTheirOutput(): void
+    {
+        self::assertStringContainsString('## Modules that most others depend on', $this->impact('project')[1]);
+        [$code, $module] = $this->impact('module', 'Acme_Demo');
+        self::assertSame(0, $code);
+        self::assertStringContainsString('What starts it', $module);
+        self::assertStringNotContainsString('Bar', $this->impact('module', 'Acme_Demo', 'Plugin')[1]);
+
+        $file = "$this->root/page.html";
+        self::assertSame([0, ''], $this->impact('symbol', 'Acme\Demo\Model\Foo::load', '--format=html', "--output=$file", '--editor-path=/on/my/machine/'));
+        self::assertStringContainsString('"editorRoot":"/on/my/machine"', (string)file_get_contents($file));
+
+        for ($i = 0; $i < 81; $i++) {
+            $this->write("app/code/Acme/Demo/Model/Many/C$i.php", "<?php\nnamespace Acme\\Demo\\Model\\Many; class C$i { public function run() {} }\n");
+        }
+        self::assertStringContainsString('"network":{', $this->impact('module', 'Acme_Demo', '--format=html')[1]);
+        self::assertStringContainsString('"network":null', $this->impact('project', '--format=html')[1]);
+    }
+
+    public function testArgumentsThatAreNotUnderstoodShowTheHelp(): void
+    {
+        foreach ([[], ['nope'], ['module'], ['symbol'], ['pr'], ['pr', 'main'], ['diff', '--nope'], ['diff', '--nope=1'],
+            ['diff', '--format=xml'], ['diff', '--editor=vim']] as $arguments) {
+            [$code, $output] = $this->impact(...$arguments);
+            self::assertSame(2, $code, implode(' ', $arguments));
+            self::assertStringStartsWith('Draws a Magento 2 project', $output);
+        }
+        self::assertSame(0, $this->impact('--help')[0]);
+        self::assertSame([1, 'Class not found: Acme\Nope'], $this->impact('symbol', 'Acme\Nope'));
+    }
+
+    public function testMcpServerOfTheCommandLine(): void
+    {
+        $command = 'echo ' . escapeshellarg('{"jsonrpc":"2.0","id":7,"method":"ping"}') . ' | '
+            . implode(' ', array_map('escapeshellarg', [PHP_BINARY, dirname(__DIR__) . '/bin/impact-graph', 'mcp', "--path=$this->root"]));
+        self::assertSame('{"jsonrpc":"2.0","id":7,"result":{}}' . "\n", shell_exec($command));
+    }
+
+    public function testAProjectOfAnotherPlatformIsNotFound(): void
+    {
+        $shopware = "$this->root-github";
+        mkdir("$shopware/vendor/shopware/core", 0777, true);
+        mkdir("$shopware/bin");
+        touch("$shopware/bin/console");
+        $message = "No Magento project found at or above: $shopware";
+        self::assertSame([1, $message], $this->impact('diff', "--path=$shopware"));
+        $map = static fn(array $arguments): array => (new McpServer($shopware))->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+            'params' => ['name' => 'magento_project_map', 'arguments' => $arguments]])['result'];
+        self::assertSame(['content' => [['type' => 'text', 'text' => $message]], 'isError' => true], $map([]));
+        self::assertArrayNotHasKey('isError', $map(['path' => $this->root]));
+    }
+
     public function testMcpServer(): void
     {
         $server = new McpServer($this->root);
@@ -1145,6 +1197,7 @@ XML,
         self::assertStringContainsString('"editorRoot":"' . realpath($this->root) . '"', $run('5', '--format=html'));
         self::assertStringContainsString('not found', $run('6'));
         self::assertStringContainsString('impact-graph pr', $run('main'));
+        self::assertStringContainsString('nowhere', $run('5', '--remote=nowhere'));
         self::assertSame(['.', '..'], scandir($temporary));
         self::assertSame($before, $this->state());
     }
@@ -1380,6 +1433,13 @@ XML]));
     private function brief(array $tests): array
     {
         return array_map(static fn($t) => [$t['title'], $t['exact'], $t['methods']], $tests);
+    }
+
+    /** @return array{int, string} exit code and output */
+    private function impact(string ...$arguments): array
+    {
+        exec(implode(' ', array_map('escapeshellarg', [PHP_BINARY, dirname(__DIR__) . '/bin/impact-graph', "--path=$this->root", ...$arguments])) . ' 2>&1', $output, $code);
+        return [$code, implode("\n", $output)];
     }
 
     private function analyzer(): Analyzer

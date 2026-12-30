@@ -143,13 +143,13 @@ Every enabled module is a dot. The map opens with the modules that are not from 
 
 ## Shopware 6
 
-`diff` and `symbol` also work in a Shopware 6 project. The tool finds out by itself which platform it is in. No release has this yet, so take the branch `develop`:
+`diff` and `symbol` also work in a Shopware 6 project, with the command `shopware-impact-graph`. No release has this yet, so take the branch `develop`:
 
 ```bash
 git clone --branch develop https://github.com/SilinMykola/magento-impact-graph.git
 cd magento-impact-graph && composer install
-bin/impact-graph diff origin/main --path=/path/to/shopware
-bin/impact-graph symbol 'Shopware\Core\Content\Product\SalesChannel\Listing\ProductListingRoute::load' --path=/path/to/shopware
+bin/shopware-impact-graph diff origin/main --path=/path/to/shopware
+bin/shopware-impact-graph symbol 'Shopware\Core\Content\Product\SalesChannel\Listing\ProductListingRoute::load' --path=/path/to/shopware
 ```
 
 The report has the same parts as for Magento:

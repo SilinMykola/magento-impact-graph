@@ -3,14 +3,15 @@ declare(strict_types=1);
 
 namespace ImpactGraph\Tests;
 
-use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, MarkdownRenderer, McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, MarkdownRenderer, TextRenderer};
+use ImpactGraph\Magento\{McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest};
 use PHPUnit\Framework\TestCase;
 
 final class ImpactTest extends TestCase
 {
-    private const FOO = 'app/code/Acme/Demo/Model/Foo.php';
+    use Shop;
 
-    private string $root;
+    private const FOO = 'app/code/Acme/Demo/Model/Foo.php';
 
     protected function setUp(): void
     {
@@ -110,6 +111,30 @@ XML,
         self::assertArrayNotHasKey('Acme\Demo\Plugin\Off::beforeLoad', $graph->nodes);
         self::assertArrayNotHasKey('Acme\Demo\Model\Foo\Interceptor::load', $graph->nodes);
         self::assertSame(['app/code/Acme/Demo/Model/Consumer.php:12'], $graph->unresolved['Acme\Demo\Model\Foo::load']);
+    }
+
+    public function testAnObjectCalledAsAFunction(): void
+    {
+        $this->write('app/code/Acme/Demo/Model/Tool.php', '<?php namespace Acme\Demo\Model; class Tool { public function __invoke() {} }');
+        $methods = [
+            'Property' => 'private Tool $tool; public function run() { return ($this->tool)(1); }',
+            'Created' => 'public function run() { return (new Tool())(); }',
+            'Variable' => 'public function run() { $tool = new Tool(); return $tool (1); }',
+            'Element' => '/** @var Tool[] */ private array $tools; public function run() { return $this->tools[0](); }',
+            'Named' => 'public function run(Tool $tool) { return $tool->__invoke(); }',
+            'Other' => 'public function run(Foo $foo, callable $next, \Closure $end) { trim(""); $foo(); $next(); $end(); (static fn() => 1)(); }',
+            'Unknown' => 'public function run($tool) { $tool->__invoke(); }',
+        ];
+        foreach ($methods as $class => $code) {
+            $this->write("app/code/Acme/Demo/Model/$class.php", "<?php namespace Acme\Demo\Model; class $class { $code }");
+        }
+        $graph = $this->analyzer()->symbol('Acme\Demo\Model\Tool::__invoke', 1);
+
+        $callers = array_map(static fn($edge) => $edge['to'], array_values($graph->edges));
+        sort($callers);
+        self::assertSame(array_map(static fn($class) => "Acme\Demo\Model\\$class::run", ['Created', 'Element', 'Named', 'Property', 'Variable']), $callers);
+        // "$next()" is nearly always a closure, so it is not listed as a possible call.
+        self::assertSame(['app/code/Acme/Demo/Model/Unknown.php:1'], $graph->unresolved['Acme\Demo\Model\Tool::__invoke']);
     }
 
     public function testCallThroughInterfaceIsOnlyPossibleWhenDiUsesAnotherClass(): void
@@ -553,6 +578,58 @@ XML,
         self::assertEquals($expected, $this->analyzer()->symbol('Acme\Demo\Model\Foo::load')->toArray());
     }
 
+    public function testCommandsAndTheirOutput(): void
+    {
+        self::assertStringContainsString('## Modules that most others depend on', $this->impact('project')[1]);
+        [$code, $module] = $this->impact('module', 'Acme_Demo');
+        self::assertSame(0, $code);
+        self::assertStringContainsString('What starts it', $module);
+        self::assertStringNotContainsString('Bar', $this->impact('module', 'Acme_Demo', 'Plugin')[1]);
+
+        $file = "$this->root/page.html";
+        self::assertSame([0, ''], $this->impact('symbol', 'Acme\Demo\Model\Foo::load', '--format=html', "--output=$file", '--editor-path=/on/my/machine/'));
+        self::assertStringContainsString('"editorRoot":"/on/my/machine"', (string)file_get_contents($file));
+
+        for ($i = 0; $i < 81; $i++) {
+            $this->write("app/code/Acme/Demo/Model/Many/C$i.php", "<?php\nnamespace Acme\\Demo\\Model\\Many; class C$i { public function run() {} }\n");
+        }
+        self::assertStringContainsString('"network":{', $this->impact('module', 'Acme_Demo', '--format=html')[1]);
+        self::assertStringContainsString('"network":null', $this->impact('project', '--format=html')[1]);
+    }
+
+    public function testArgumentsThatAreNotUnderstoodShowTheHelp(): void
+    {
+        foreach ([[], ['nope'], ['module'], ['symbol'], ['pr'], ['pr', 'main'], ['diff', '--nope'], ['diff', '--nope=1'],
+            ['diff', '--format=xml'], ['diff', '--editor=vim']] as $arguments) {
+            [$code, $output] = $this->impact(...$arguments);
+            self::assertSame(2, $code, implode(' ', $arguments));
+            self::assertStringStartsWith('Draws a Magento 2 project', $output);
+        }
+        self::assertSame(0, $this->impact('--help')[0]);
+        self::assertSame([1, 'Class not found: Acme\Nope'], $this->impact('symbol', 'Acme\Nope'));
+    }
+
+    public function testMcpServerOfTheCommandLine(): void
+    {
+        $command = 'echo ' . escapeshellarg('{"jsonrpc":"2.0","id":7,"method":"ping"}') . ' | '
+            . implode(' ', array_map('escapeshellarg', [PHP_BINARY, dirname(__DIR__) . '/bin/impact-graph', 'mcp', "--path=$this->root"]));
+        self::assertSame('{"jsonrpc":"2.0","id":7,"result":{}}' . "\n", shell_exec($command));
+    }
+
+    public function testAProjectOfAnotherPlatformIsNotFound(): void
+    {
+        $shopware = "$this->root-github";
+        mkdir("$shopware/vendor/shopware/core", 0777, true);
+        mkdir("$shopware/bin");
+        touch("$shopware/bin/console");
+        $message = "No Magento project found at or above: $shopware";
+        self::assertSame([1, $message], $this->impact('diff', "--path=$shopware"));
+        $map = static fn(array $arguments): array => (new McpServer($shopware))->handle(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+            'params' => ['name' => 'magento_project_map', 'arguments' => $arguments]])['result'];
+        self::assertSame(['content' => [['type' => 'text', 'text' => $message]], 'isError' => true], $map([]));
+        self::assertArrayNotHasKey('isError', $map(['path' => $this->root]));
+    }
+
     public function testMcpServer(): void
     {
         $server = new McpServer($this->root);
@@ -620,6 +697,92 @@ XML,
         $this->write($template, "<?php /** @var \\Acme\\Demo\\Model\\Bar \$bar */ ?>\n<b><?= \$bar->fresh() ?></b>\n");
 
         self::assertSame([['cart > adds', false, [$template]]], $this->brief($this->e2e([['cart', 'adds']], [$template => [2 => [0]]])['tests']));
+    }
+
+    public function testFilesThatSayNothingAreNamedWithTheReason(): void
+    {
+        $this->write('app/code/Acme/Demo/etc/acl.xml', '<config/>');
+        $this->write('app/code/Acme/Demo/etc/crontab.xml', (string)file_get_contents("$this->root/app/code/Acme/Demo/etc/crontab.xml") . "\n");
+        $this->write('app/code/Acme/Other/etc/events.xml', '<config>');
+        $this->git('add', '-A');
+        $graph = $this->analyzer()->diff('HEAD');
+        self::assertSame(['app/code/Acme/Demo/etc/acl.xml: file type is not analysed',
+            'app/code/Acme/Demo/etc/crontab.xml: no plugin, preference, observer, cron or route declaration changed',
+            'app/code/Acme/Other/etc/events.xml: no plugin, preference, observer, cron or route declaration changed'], $graph->skipped);
+        self::assertContains('app/code/Acme/Other/etc/events.xml could not be read: invalid XML', $graph->warnings);
+    }
+
+    public function testAChangedFileOfAnotherTypeIsNotRead(): void
+    {
+        $data = 'app/code/Acme/Demo/Setup/data.csv';
+        $size = 32 << 20;
+        $this->write($data, str_repeat(str_repeat('x', 1023) . "\n", $size >> 10));
+        $this->commit();
+        file_put_contents("$this->root/$data", "last\n", FILE_APPEND);
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $graph = $this->analyzer()->diff('HEAD');
+
+        self::assertSame(["$data: file type is not analysed"], $graph->skipped);
+        self::assertLessThan($size, memory_get_peak_usage() - $before);
+    }
+
+    public function testAFileThatBecomesADeclarationFileAddsItsDeclarations(): void
+    {
+        $directory = "$this->root/app/code/Acme/Demo/etc";
+        rename("$directory/di.xml", "$directory/di.xml.sample");
+        $this->commit();
+        rename("$directory/di.xml.sample", "$directory/di.xml");
+        $this->git('add', '-A');
+        $changed = array_filter($this->analyzer()->diff('HEAD')->nodes, static fn($n) => $n['level'] === 0);
+        self::assertSame(['plugin p on Acme\Demo\Api\FooInterface' => 'added', 'plugin off on Acme\Demo\Api\FooInterface' => 'added',
+            'preference for Acme\Demo\Api\FooInterface' => 'added'], array_column($changed, 'change', 'label'));
+    }
+
+    public function testE2eTestsOfAChangedTemplate(): void
+    {
+        [$changed, $removed, $old, $new, $html, $added] = array_map(static fn($name) => "app/code/Acme/Demo/view/frontend/templates/$name.phtml",
+            ['changed', 'removed', 'old', 'new', 'html', 'added']);
+        foreach ([$changed, $removed, $old, $html] as $template) {
+            $this->write($template, "<p>$template</p>\n<?= 1 ?>\n");
+        }
+        $this->commit();
+        $this->write($changed, "<p>A line above</p>\n<p>$changed</p>\n<?= 1 ?>\n");
+        $this->write($html, "<p>Other text</p>\n");
+        $this->write($added, "<?= 1 ?>\n");
+        unlink("$this->root/$removed");
+        rename("$this->root/$old", "$this->root/$new");
+        $this->git('add', '-A');
+        $attempts = array_map(static fn($name) => ['cart', $name], ['changed', 'removed', 'old', 'new']);
+        $graph = $this->analyzer()->diff('HEAD', 2, $this->coverage($attempts, [$changed => [2 => [0]], $removed => [2 => [1]], $old => [2 => [2]], $new => [2 => [3]]], measured: [$html => []]));
+
+        self::assertEqualsCanonicalizing([$changed, $removed, $new, $html, $added], $this->changed($graph));
+        self::assertSame([], $graph->skipped);
+        self::assertSame(['changed', 'removed', 'added'], array_map(static fn($id) => $graph->nodes[$id]['change'], [$changed, $removed, $added]));
+        self::assertSame(['kind' => 'template', 'label' => 'changed.phtml', 'file' => $changed], array_intersect_key($graph->nodes[$changed], ['kind' => 0, 'label' => 0, 'file' => 0]));
+        self::assertEqualsCanonicalizing([['cart > changed', true, [$changed]], ['cart > removed', true, [$removed]], ['cart > old', true, [$new]]],
+            $this->brief($graph->check['e2e']['tests']));
+        self::assertEqualsCanonicalizing([['method' => $added, 'reason' => EndToEndTests::IS_NEW], ['method' => $html, 'reason' => EndToEndTests::NOT_IN_REPORT]],
+            $graph->check['e2e']['without']);
+        self::assertNull($graph->nodes[$removed]['file'], 'no link to a file that is gone');
+        self::assertSame(1, $graph->nodes[$changed]['coverage']['tests']);
+        self::assertNull($graph->nodes[$added]['coverage']);
+    }
+
+    public function testDiffWithATemplateDoesNotSayWhatItDidNotLookUp(): void
+    {
+        $template = 'app/code/Acme/Demo/view/frontend/templates/changed.phtml';
+        $this->write($template, "<?= 1 ?>\n");
+        $this->write('app/etc/config.php', "<?php return ['modules' => ['Acme_Demo' => 0]];");
+        $this->git('add', '-A');
+        $graph = $this->analyzer()->diff('HEAD');
+        $text = (new TextRenderer())->render($graph);
+
+        self::assertStringContainsString("## Added: $template", $text);
+        self::assertStringNotContainsString('nothing found that depends on it', $text);
+        self::assertStringContainsString('does not follow what renders a changed template', $text);
+        self::assertSame([], $graph->check['untested'], 'PHPUnit tests do not call templates');
+        self::assertStringContainsString('Acme_Demo is disabled', implode($graph->warnings));
     }
 
     public function testE2eTestsOfACallerAreLessExact(): void
@@ -1034,6 +1197,7 @@ XML,
         self::assertStringContainsString('"editorRoot":"' . realpath($this->root) . '"', $run('5', '--format=html'));
         self::assertStringContainsString('not found', $run('6'));
         self::assertStringContainsString('impact-graph pr', $run('main'));
+        self::assertStringContainsString('nowhere', $run('5', '--remote=nowhere'));
         self::assertSame(['.', '..'], scandir($temporary));
         self::assertSame($before, $this->state());
     }
@@ -1052,7 +1216,7 @@ XML,
         - route: `GET /V1/foo/:id (Acme\Demo\Model\Foo::load)`
         - cron: `acme_job (Acme\Demo\Model\Consumer::viaFactory)`
 
-        **Tests that reach it, to run from the Magento root:**
+        **Tests that reach it, to run from the root of the project:**
 
         - unit: `vendor/bin/phpunit -c dev/tests/unit/phpunit.xml.dist 'app/code/Acme/Demo/Test/Unit/FooTest.php'`
 
@@ -1079,7 +1243,7 @@ XML,
     public function testMarkdownShortensLongListsAndSaysWhenThereIsNothing(): void
     {
         $graph = new Graph();
-        self::assertSame("No changed methods or XML declarations were found.\n", (new MarkdownRenderer())->render($graph));
+        self::assertSame("No changed methods, templates or XML declarations were found.\n", (new MarkdownRenderer())->render($graph));
         $graph->node('a.xml', 0, 'xml', []);
         self::assertSame("No tests for this change and no ways into the affected code were found.\n", (new MarkdownRenderer())->render($graph));
         $graph->check = ['untested' => array_map(static fn($i) => "A::m$i", range(1, 23))];
@@ -1271,19 +1435,16 @@ XML]));
         return array_map(static fn($t) => [$t['title'], $t['exact'], $t['methods']], $tests);
     }
 
+    /** @return array{int, string} exit code and output */
+    private function impact(string ...$arguments): array
+    {
+        exec(implode(' ', array_map('escapeshellarg', [PHP_BINARY, dirname(__DIR__) . '/bin/impact-graph', "--path=$this->root", ...$arguments])) . ' 2>&1', $output, $code);
+        return [$code, implode("\n", $output)];
+    }
+
     private function analyzer(): Analyzer
     {
         return new Analyzer(new Project($this->root));
-    }
-
-    private function changed(Graph $graph): array
-    {
-        return array_keys(array_filter($graph->nodes, static fn($n) => $n['level'] === 0));
-    }
-
-    private function assertEdge(Graph $graph, string $from, string $relation, string $to): void
-    {
-        self::assertArrayHasKey("$from|$to|$relation", $graph->edges);
     }
 
     private function replace(string $path, string $from, string $to): void
@@ -1292,23 +1453,5 @@ XML]));
         $code = (string)file_get_contents("$this->root/$path");
         self::assertStringContainsString($from, $code);
         $this->write($path, str_replace($from, $to, $code));
-    }
-
-    private function write(string $path, string $content): void
-    {
-        @mkdir(dirname("$this->root/$path"), 0777, true);
-        file_put_contents("$this->root/$path", $content);
-    }
-
-    private function commit(): void
-    {
-        $this->git('add', '-A');
-        $this->git('-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'x');
-    }
-
-    private function git(string ...$args): void
-    {
-        exec(implode(' ', array_map('escapeshellarg', ['git', '-C', $this->root, ...$args])) . ' 2>&1', $output, $code);
-        self::assertSame(0, $code, implode("\n", $output));
     }
 }

@@ -15,7 +15,7 @@
 | [`module`](#a-module) | What makes Magento run this module, and how do its classes work together? |
 | [`project`](#a-project) | How are all modules of this shop connected, and where do they conflict? |
 
-Each graph is an interactive HTML page in one file, a text report for the terminal, JSON, or an answer to your AI agent through [MCP](#connect-an-ai-agent). It works with Magento Open Source and Mage-OS. No project code is executed, and no database, container or running store is needed.
+Each graph is an interactive HTML page in one file, a text report for the terminal, JSON, or an answer to your AI agent through [MCP](#connect-an-ai-agent). It works with Magento Open Source and Mage-OS. For Shopware 6 there is [shopware-impact-graph](https://github.com/SilinMykola/shopware-impact-graph). No project code is executed, and no database, container or running store is needed.
 
 ## Quick start
 
@@ -61,8 +61,6 @@ impact-graph pr 42110
 impact-graph pr 42110 --format=html --output=pr.html
 ```
 
-This command is newer than release 0.2.0. Until the next release, install the tool with `composer require --dev silin/magento-impact-graph:dev-main`.
-
 You get the same report for a pull request without switching branches. Run it in a clone of the repository that the pull request belongs to. The tool looks for the pull request in the git remote `upstream`, or in `origin` if there is no `upstream`; `--remote=NAME` names another one.
 
 - The code goes into a temporary copy that is deleted at the end. Your branch, your files and your `.git` stay as they are. The copy of Magento Open Source needs about 300 MB of disk space.
@@ -93,10 +91,10 @@ jobs:
         with:
           fetch-depth: 2
       # A shop that gets Magento from Composer needs "composer install" here.
-      - uses: SilinMykola/magento-impact-graph@e9692e8820304eb8878b95dfd38598cec4ba114c
+      - uses: SilinMykola/magento-impact-graph@v0.3.0
 ```
 
-- No release has the action yet, so the example names a commit. It stays the same until you change it.
+- The example names a release. The tool stays the same until you change it; its [engine](https://github.com/SilinMykola/impact-graph-engine) is a package of its own, and every run takes the newest 0.1.x of it.
 - There is one comment per pull request; every run updates it. GitHub does not let a pull request from a fork write comments: there you find the report in the summary of the job.
 - The graph is a file of the run. You need to be signed in to GitHub to open it, and GitHub deletes it after 90 days by default.
 - If Magento is in a folder of the repository, name it: `with: { path: src }`.
@@ -112,7 +110,8 @@ impact-graph diff origin/main --coverage=/path/to/magelens/coverage
 ```
 
 - Tests that ran a changed method come first. For a method that is not in the report, and for a change in XML, you get the tests that ran the code around it. They are marked as less exact.
-- A method that no test ran, a file that is not in the report and a new method are listed apart: they mean different things.
+- A changed template gets the tests that rendered it. The graph does not follow which block or layout renders it.
+- A method that no test ran, a file that is not in the report and a new method or template are listed apart: they mean different things.
 - The report knows line numbers, so it is compared with the code before your change. Use a run on the base branch. Files that changed after the run are named.
 - `symbol` has no base: it needs a run on the current commit. On a branch with its own commits, use `diff`.
 - It shows that a test ran the code, not that the test checked the result.
@@ -199,6 +198,8 @@ To run without it, add `--no-index`. The result is the same, only slower. For th
 - **Possible** links: the caller knows only a parent class or interface, and DI does not map it to the changed class.
 - **Not certain** calls have a matching method name on a receiver of unknown type. They are listed, never dropped silently.
 
+An object that is called as a function, `$tool()`, leads to its `__invoke`. If its type is not known, the call is not listed, because it is nearly always a closure.
+
 Not followed: variable method names, event names built at runtime, and trait methods that are renamed with `as` or chosen with `insteadof`. A change of a `use` line alone is listed, but not followed. An empty result means "nothing found", not "safe".
 
 ## Develop
@@ -207,6 +208,8 @@ Not followed: variable method names, event names built at runtime, and trait met
 composer install
 composer test
 ```
+
+Changes go to the branch `develop`. [CONTRIBUTING.md](https://github.com/SilinMykola/magento-impact-graph/blob/develop/CONTRIBUTING.md) explains the branches, how a release is made, and how to work on the [engine](https://github.com/SilinMykola/impact-graph-engine) at the same time.
 
 ## Credits
 

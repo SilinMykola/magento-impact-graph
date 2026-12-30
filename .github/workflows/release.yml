@@ -1,0 +1,30 @@
+name: Release
+
+on:
+  pull_request:
+    branches: [main]
+    # "edited": also when the base of an open pull request changes to main.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Only releases go into main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          if ! [[ $BRANCH =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::main takes only a release branch, for example 0.3.0. Open this pull request against develop."
+            exit 1
+          fi
+          if ! grep -qF "'version' => '$BRANCH'" src/Magento/McpServer.php; then
+            echo "::error::The version in src/Magento/McpServer.php is not $BRANCH."
+            exit 1
+          fi

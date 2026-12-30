@@ -68,7 +68,7 @@ final class Cli extends \ImpactGraph\Cli
                 $this->modules = new ModuleAnalyzer(new Project($root, $this->useIndex));
                 return $this->modules->module($this->arguments[1], $this->arguments[2] ?? null);
             case 'pr':
-                $pullRequest = new PullRequest($root, (int)$this->arguments[1], $this->options['remote']);
+                $pullRequest = new PullRequest($root, (int)$this->arguments[1], $this->options['remote'], $this->options['path']);
                 $graph = $this->diff($pullRequest->root, $pullRequest->base);
                 $graph->title = "Pull request {$this->arguments[1]}, compared with " . substr($pullRequest->base, 0, 10);
                 return $graph;

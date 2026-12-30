@@ -16,12 +16,22 @@ final class PullRequest
     public readonly string $base;
     private readonly string $directory;
 
-    /** @param string|null $remote git remote that has the pull request; null for "upstream", or "origin" without it */
-    public function __construct(string $project, int $number, ?string $remote = null)
+    /**
+     * @param string|null $remote git remote that has the pull request; null for "upstream", or "origin" without it
+     * @param string|null $start where the user is: a module there can have its own git, and its pull requests are not those of the project
+     */
+    public function __construct(string $project, int $number, ?string $remote = null, ?string $start = null)
     {
         // Git sets them for hooks. With them the checkout would go into the project and not into the copy.
         array_map('putenv', ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_PREFIX']);
         $git = new Git($project);
+        // Without git every question below would get a wrong answer.
+        $git->run('--version');
+        $own = $start === null ? null : $this->repository($start);
+        if ($own !== null && $own !== $this->repository($project)) {
+            throw new \RuntimeException("$own has its own git. \"pr\" can only compare pull requests of the project: start it in $project. "
+                . 'For a pull request of the module, check it out there and use "diff".');
+        }
         [$remote, $url] = $this->remote($git, $remote);
         $repository = (string)realpath(rtrim($git->run('rev-parse', '--show-toplevel'), "\n"));
         $folder = rtrim($git->run('rev-parse', '--show-prefix'), "/\n");
@@ -33,13 +43,16 @@ final class PullRequest
         if (!@mkdir($this->directory, 0700)) {
             throw new \RuntimeException("Cannot create $this->directory");
         }
+        // Git cannot share the objects of a shallow clone, it copies them. Without a limit it also loads the history
+        // back to where the pull request left its base: several minutes for Magento.
+        $shallow = $git->run('rev-parse', '--is-shallow-repository') === "true\n";
         // The code is somebody else's: run no hooks and no filters, and create no links that lead out of the copy.
-        $git->run('clone', '-q', '--shared', '--no-checkout', '-c', 'core.hooksPath=/dev/null', '-c', 'core.symlinks=false',
-            '-c', 'checkout.workers=0', $repository, $this->directory);
+        $git->run(...['clone', '-q', ...($shallow ? ['--no-local', '--depth=1'] : ['--shared']), '--no-checkout', '-c', 'core.hooksPath=/dev/null',
+            '-c', 'core.symlinks=false', '-c', 'checkout.workers=0', $repository, $this->directory]);
         @mkdir("$this->directory/.git/info");
         file_put_contents("$this->directory/.git/info/attributes", "* -filter\n");
         $copy = new Git($this->directory);
-        $this->base = $this->fetch($copy, $number, $remote, $url);
+        $this->base = $this->fetch($copy, $number, $remote, $url, $shallow);
         $copy->run('checkout', '-q', '--detach', self::MERGE);
         $this->link($copy, $project, $repository);
     }
@@ -58,6 +71,17 @@ final class PullRequest
         rmdir($this->directory);
     }
 
+    /** @return string|null root of the git repository that has a file or a folder; null if there is none */
+    private function repository(string $path): ?string
+    {
+        try {
+            $root = (new Git(is_file($path) ? dirname($path) : $path))->run('rev-parse', '--show-toplevel');
+        } catch (\RuntimeException) {
+            return null;
+        }
+        return realpath(rtrim($root, "\n")) ?: null;
+    }
+
     /** @return array{string, string} name and URL. The URL can contain a token: do not print it. */
     private function remote(Git $git, ?string $remote): array
     {
@@ -73,7 +97,7 @@ final class PullRequest
     }
 
     /** @return string the commit of the base branch */
-    private function fetch(Git $copy, int $number, string $remote, string $url): string
+    private function fetch(Git $copy, int $number, string $remote, string $url, bool $shallow): string
     {
         [$head, $merge] = ["refs/pull/$number/head", "refs/pull/$number/merge"];
         try {
@@ -92,7 +116,8 @@ final class PullRequest
         if (!isset($commits[$merge])) {
             throw new \RuntimeException("GitHub has no merge of pull request $number with its base branch: it is merged, closed or in conflict");
         }
-        $copy->run('fetch', '-q', '--no-tags', $url, "+$merge:" . self::MERGE);
+        // Two commits deep are the merge and its parents.
+        $copy->run(...['fetch', '-q', '--no-tags', ...($shallow ? ['--depth=2'] : []), $url, "+$merge:" . self::MERGE]);
         [$base, $merged] = explode("\n", $copy->run('rev-parse', self::MERGE . '^1', self::MERGE . '^2'));
         if ($merged !== $commits[$head]) {
             throw new \RuntimeException("The merge that GitHub has for pull request $number is older than the last commit of the pull request. "

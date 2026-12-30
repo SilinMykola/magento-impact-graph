@@ -58,8 +58,9 @@ final class McpServer
     private function call(string $tool, array $arguments): array
     {
         try {
-            $project = new Project(Project::find((string)($arguments['path'] ?? $this->directory)), $this->useIndex);
-            $analyzer = new Analyzer($project);
+            $path = (string)($arguments['path'] ?? $this->directory);
+            $project = new Project(Project::find($path), $this->useIndex);
+            $analyzer = new Analyzer($project, $path);
             $depth = max(1, min(4, (int)($arguments['depth'] ?? Analyzer::DEFAULT_DEPTH)));
             $coverage = isset($arguments['coverage']) ? new CoverageReport((string)$arguments['coverage']) : null;
             $graph = match ($tool) {
@@ -104,7 +105,8 @@ final class McpServer
                 ['module' => ['type' => 'string', 'description' => 'Vendor_Module'],
                     'folder' => ['type' => 'string', 'description' => 'Only this folder, for example "Model/Product". For large modules.']], ['module']),
             $tool('magento_impact_of_diff', 'What the current Magento 2 changes affect: callers, plugins, DI preferences, observers, '
-                . 'cron jobs, Web API routes and tests. Compares the working tree with the point where the branch left "base".',
+                . 'cron jobs, Web API routes and tests. Compares the working tree with the point where the branch left "base". '
+                . 'If a module has its own git repository, call it with a "path" inside the module.',
                 ['base' => ['type' => 'string', 'description' => 'Branch or commit to compare with, for example "origin/main". Default HEAD (uncommitted changes).']] + $coverage, []),
             $tool('magento_impact_of_symbol', 'What depends on a Magento 2 class or method. Use before changing it.',
                 ['symbol' => ['type' => 'string', 'description' => 'Vendor\\Module\\Model\\Foo or Vendor\\Module\\Model\\Foo::method']] + $coverage, ['symbol']),

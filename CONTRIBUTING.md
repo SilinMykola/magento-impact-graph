@@ -8,6 +8,19 @@
 
 Make a branch from `develop`, write a test that fails without your change, run `composer test` and open a pull request against `develop`. GitHub suggests `main`, so change the base.
 
+## A change that also needs the engine
+
+The common part is in [impact-graph-engine](https://github.com/SilinMykola/impact-graph-engine). To work on both, clone it next to this repository and connect it:
+
+```bash
+composer config repositories.engine '{"type": "path", "url": "../impact-graph-engine", "options": {"versions": {"silin/impact-graph-engine": "0.1.99"}}}'
+composer update
+```
+
+Do not commit this change of `composer.json`. `composer config --unset repositories.engine` and `composer update` take it back.
+
+The engine is released first. Then raise its version in the `composer.json` of this tool, if the tool needs the new one. Never require a branch of the engine: Composer then refuses the tool in a shop that accepts only stable packages.
+
 ## A release
 
 1. Make the branch `0.3.0` from `develop`. Raise the version in `src/Magento/McpServer.php`. In the README, put the release into the example of the GitHub Action and remove the notes about features that are not released yet.

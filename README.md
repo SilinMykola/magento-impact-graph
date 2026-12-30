@@ -102,7 +102,7 @@ jobs:
         with:
           fetch-depth: 2
       # A shop that gets Magento from Composer needs "composer install" here.
-      - uses: SilinMykola/magento-impact-graph@v0.3.0
+      - uses: SilinMykola/magento-impact-graph@v0.3.1
 ```
 
 - The example names a release. The tool stays the same until you change it; its [engine](https://github.com/SilinMykola/impact-graph-engine) is a package of its own, and every run takes the newest 0.1.x of it.

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace ImpactGraph\Tests;
 
-use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Git, Graph, HtmlRenderer, MarkdownRenderer, TextRenderer};
+use ImpactGraph\{Analyzer, CoverageReport, EndToEndTests, Graph, HtmlRenderer, MarkdownRenderer, TextRenderer};
 use ImpactGraph\Magento\{McpServer, ModuleAnalyzer, ModuleTextRenderer, Project, ProjectAnalyzer, ProjectTextRenderer, PullRequest};
 use PHPUnit\Framework\TestCase;
 
@@ -1221,9 +1221,6 @@ XML,
 
     public function testAModuleWithItsOwnGitIsComparedInItsGit(): void
     {
-        if (!property_exists(Git::class, 'prefix')) {
-            self::markTestSkipped('Needs the next version of the engine.');
-        }
         $this->write('.gitignore', '/app/code/Acme/Demo');
         $this->git('rm', '-rq', '--cached', 'app/code/Acme/Demo');
         $this->commit();
@@ -1275,9 +1272,6 @@ XML,
 
     public function testAThemeWithItsOwnGitBehindALink(): void
     {
-        if (!property_exists(Git::class, 'prefix')) {
-            self::markTestSkipped('Needs the next version of the engine.');
-        }
         [$root, $theme] = [$this->root, "$this->root-github/theme"];
         $this->root = $theme;
         $this->write('Magento_Theme/templates/logo.phtml', '<p>1</p>');

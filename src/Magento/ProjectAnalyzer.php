@@ -60,7 +60,7 @@ final class ProjectAnalyzer
             }
         }
         if ($disabled) {
-            $graph->warnings[] = count($disabled) . ' disabled modules are not drawn: ' . implode(', ', array_keys($disabled));
+            $graph->warnings[] = (count($disabled) === 1 ? '1 disabled module is' : count($disabled) . ' disabled modules are') . ' not drawn: ' . implode(', ', array_keys($disabled));
         }
         $graph->warnings[] = 'Observers are linked to the modules that dispatch the event, if its name is written in the code.';
         return $graph;

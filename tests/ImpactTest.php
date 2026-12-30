@@ -260,7 +260,9 @@ XML,
         self::assertStringContainsString('Acme_Other, loaded last', str_replace('Bar from ', '', preg_replace('/ \([^)]*\)/', '', $text)));
 
         $this->write('app/etc/config.php', "<?php\nreturn ['modules' => ['Acme_Demo' => 1, 'Acme_Other' => 0]];");
-        self::assertSame(['Acme_Demo'], array_keys((new ProjectAnalyzer(new Project($this->root)))->project()->nodes));
+        $graph = (new ProjectAnalyzer(new Project($this->root)))->project();
+        self::assertSame(['Acme_Demo'], array_keys($graph->nodes));
+        self::assertContains('1 disabled module is not drawn: Acme_Other', $graph->warnings);
     }
 
     public function testNetworkShowsEveryClassOfALargeModule(): void

@@ -83,6 +83,10 @@ You get the same report for a pull request without switching branches. Run it in
 
 The repository is also a GitHub Action. It writes what to check in a comment and in the summary of the job, with a link to the graph:
 
+![The comment of the action in a pull request: the link to the graph, the affected route and a folded list of 13 tests](docs/comment.png)
+
+The workflow:
+
 ```yaml
 on: pull_request
 

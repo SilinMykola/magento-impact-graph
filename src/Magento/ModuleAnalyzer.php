@@ -212,7 +212,7 @@ final class ModuleAnalyzer
         }
         foreach (glob("$dir/etc/*.graphqls") ?: [] as $file) {
             $code = (string)file_get_contents($file);
-            preg_match_all('/@resolver\(\s*class:\s*"([^"]+)"/', $code, $found, PREG_OFFSET_CAPTURE);
+            preg_match_all('/@resolver\s*\(\s*class\s*:\s*"([^"]+)"/', $code, $found, PREG_OFFSET_CAPTURE);
             foreach ($found[1] as [$name, $offset]) {
                 $name = ltrim(str_replace('\\\\', '\\', $name), '\\');
                 if (isset($this->own[$name])) {

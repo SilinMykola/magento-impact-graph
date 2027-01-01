@@ -223,6 +223,24 @@ XML,
         self::assertStringContainsString('Web API: GET /V1/foo/:id', (new ModuleTextRenderer())->render($graph));
     }
 
+    /** Spaces do not matter in GraphQL. The schemas of Magento use the first three spellings. */
+    public function testModuleGraphFindsTheResolversOfTheSchema(): void
+    {
+        $fields = '';
+        foreach (['@resolver(class: "%s")', '@resolver (class: "%s")', '@resolver(class:"%s")', '@resolver( class : "%s" )'] as $i => $directive) {
+            $this->write("app/code/Acme/Demo/Model/Resolver/R$i.php", "<?php\nnamespace Acme\Demo\Model\Resolver; class R$i { public function resolve() {} }");
+            $fields .= "    field$i: String " . sprintf($directive, '\\\\Acme\\\\Demo\\\\Model\\\\Resolver\\\\R' . $i) . "\n";
+        }
+        $this->write('app/code/Acme/Demo/etc/schema.graphqls', "type Query {\n$fields}\n");
+
+        $graph = (new ModuleAnalyzer(new Project($this->root)))->module('Acme_Demo');
+
+        for ($i = 0; $i < 4; $i++) {
+            $this->assertEdge($graph, 'graphql', 'resolved by', "Acme\Demo\Model\Resolver\R$i");
+            self::assertSame($i + 2, $graph->edges["graphql|Acme\Demo\Model\Resolver\R$i|resolved by"]['line']);
+        }
+    }
+
     public function testLargeModuleIsGroupedAndAFolderCanBeOpened(): void
     {
         for ($i = 0; $i <= ModuleAnalyzer::CLASS_LIMIT; $i++) {
